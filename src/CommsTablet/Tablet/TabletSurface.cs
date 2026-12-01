@@ -181,6 +181,8 @@ namespace CommsTablet.Tablet
 
         public void Lamp(Rect r, Color c) => Image(r, TabletSkin.Disc, c);
 
+        public void Round(Rect r, Color c) => Image(r, TabletSkin.RoundWhite, c);
+
         public void Box(Rect r, Look look)
         {
             if (look?.Sprite != null)

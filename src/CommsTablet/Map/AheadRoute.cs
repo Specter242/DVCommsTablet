@@ -19,8 +19,11 @@ namespace CommsTablet.Map
         /// <summary>How far off its route the train's leading end may stand, in meters.</summary>
         private const double OnRoute = 5;
 
-        /// <summary>How near a reversal's place counts as there, in meters, and the speed under which a train has stopped, in m/s.</summary>
-        private const double AtReversal = 25, Stopped = 1;
+        /// <summary>How near a reversal's place counts as there, in meters.</summary>
+        private const double AtReversal = 25;
+
+        /// <summary>The speed under which a train has stopped, in m/s.</summary>
+        private const double Stopped = RouteLead.Stopped;
 
         /// <summary>The least time between searches for one goal, in seconds.</summary>
         private const float SearchGap = 3;
@@ -123,7 +126,13 @@ namespace CommsTablet.Map
                 var leg = route.Legs[0];
                 var leader = EndOf(train, leg.Leader);
                 var towardLeader = SpeedToward(train, leg.Leader);
-                if (leg.TryLocate(leader.At, 0, OnRoute, out var along, out var piece)
+                if (!RouteLead.Shown(leg.Leader, train.SpeedTowardLocoFront))
+                {
+                    // Led by the end the train runs away from: not the way it goes, however near that end stands.
+                    leadNext = RouteLead.ForSearch(train.SpeedTowardLocoFront);
+                    stale = true;
+                }
+                else if (leg.TryLocate(leader.At, 0, OnRoute, out var along, out var piece)
                     && (leg.Pieces[piece].Length < 1e-6 || leg.Pieces[piece].Direction == leader.Outward))
                 {
                     var tail = EndOf(train, leg.Leader.Other());
@@ -135,7 +144,7 @@ namespace CommsTablet.Map
                         Revision++;
                     }
                     var atReversal = leg.EndsInReversal && leg.Length - along < AtReversal && Math.Abs(towardLeader) < Stopped;
-                    if (atReversal || towardLeader < -Stopped)
+                    if (atReversal)
                     {
                         leadNext = leg.Leader.Other();
                         stale = true;
@@ -144,6 +153,9 @@ namespace CommsTablet.Map
                 else
                     stale = true;
             }
+            // A moving train's route is led by the end it moves toward; a standing one may set off either way.
+            if (stale && !leadNext.HasValue)
+                leadNext = RouteLead.ForSearch(train.SpeedTowardLocoFront);
             lastStale = stale;
             if (stale && search == null && Time.realtimeSinceStartup >= nextSearch)
                 Start(network, train, wanted, leadNext);

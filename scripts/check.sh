@@ -41,6 +41,7 @@ check_args=(
     --optional "$dv/Mods/Multiplayer/Multiplayer.dll"
     --optional "$dv/Mods/DVCustomCarLoader/CCL.Importer.dll"
     --optional "$dv/Mods/DVLangHelper/DVLangHelper.Data.dll"
+    --optional "$dv/Mods/RealisticBrakes/RealisticBrakes.dll"
 )
 if [[ -n "${CHECK_RF_DLL:-}" ]]; then
     check_args+=(--require "$CHECK_RF_DLL")

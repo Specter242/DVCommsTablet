@@ -48,6 +48,17 @@ the tablet just as you would the radio.
   ROUTE; CLEAR drops it). ROUTE throws no switches: Track Ahead shows the
   ones set against the route in red and counts them, and SET SWITCHES
   throws them as far as the next reversal (with the Dispatcher license).
+- **Train Status:** your train at a glance: its weight (and how much is
+  cargo), length, cars and locos, how many brakes are on and off and which
+  hand brakes are wound on, and the brake pipe at the head and the rear.
+  CARS shows the whole train as a row of blocks colored by each car's
+  brake, so you can watch the brakes apply and release along it, over a
+  drawing of the cars from the loco end in their jobs' colors; press a car
+  for its cargo, weight, brake cylinder, hand brake, and job. CUTS shows
+  each cut's job, whether it is taken, where its cars go next, and their
+  weight and length. It shows the train you are in or on, else your
+  last loco's, else the nearest one. With Realistic Brakes it reads that
+  mod's pressures, cut-outs, and G/P setting.
 - **Map:** the same map as Switches, straight from the home screen.
 - **Tools:** Rerail, Clear, Startup, and Damage, as on the radio.
 - **Light:** switches the tablet's flashlight on and off.

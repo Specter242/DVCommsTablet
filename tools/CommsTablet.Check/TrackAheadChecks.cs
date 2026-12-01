@@ -49,6 +49,7 @@ namespace CommsTablet.Check
             Times();
             SignRuleChecks();
             RouteChecks();
+            RouteLeadChecks();
             CorrectnessChecks();
         }
 
@@ -335,6 +336,37 @@ namespace CommsTablet.Check
                 return null;
             }
             return search.Route;
+        }
+
+        // A moving train's route is led by the end it moves toward (Ace, Discord 2026-11-28: the view flip-flopped).
+        private static void RouteLeadChecks()
+        {
+            check(RouteLead.ForSearch(7.2) == ConsistEnd.A && RouteLead.ForSearch(-7.2) == ConsistEnd.B && RouteLead.ForSearch(0.3) == null,
+                "Track Ahead: a moving train's search is led by the end it moves toward; a standing one's by either");
+            check(!RouteLead.Shown(ConsistEnd.B, 7.2) && RouteLead.Shown(ConsistEnd.A, 7.2) && !RouteLead.Shown(ConsistEnd.A, -7.2),
+                "Track Ahead: a route led by the end the train runs away from is not shown");
+            check(RouteLead.Shown(ConsistEnd.A, 0.5) && RouteLead.Shown(ConsistEnd.B, 0.5) && RouteLead.Shown(ConsistEnd.B, -0.9),
+                "Track Ahead: a standing or creeping train's route is shown from either end");
+
+            // A goal behind a train on a plain line: left free, the search leads from the back end;
+            // told the front leads (the train runs forward), there is no way, and so nothing to flip to.
+            var b = new TrackGraphBuilder();
+            Add(b, 1000);
+            var line = b.Build();
+            RouteRequest Behind(ConsistEnd? leader) => new RouteRequest
+            {
+                EndA = new TrackPosition(0, 600),
+                OutwardA = TrackDirection.Forward,
+                EndB = new TrackPosition(0, 400),
+                OutwardB = TrackDirection.Backward,
+                TrainLength = 200,
+                Goal = new TrackPosition(0, 100),
+                FirstLeader = leader,
+            };
+            var free = Wait(new RouteSearch(line, Behind(null)));
+            check(free != null && free.Legs[0].Leader == ConsistEnd.B, "Track Ahead: left free, a route to a goal behind is led by the back end", free?.Legs[0].Leader.ToString());
+            var forward = Wait(new RouteSearch(line, Behind(RouteLead.ForSearch(7.2))));
+            check(forward == null, "Track Ahead: with the train running forward, no route is led from its back end", forward?.Legs[0].Leader.ToString());
         }
 
         private static void RouteChecks()

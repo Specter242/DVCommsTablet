@@ -17,10 +17,13 @@ namespace CommsTablet.Tablet
         /// <summary>A tile's fill behind its side view (the middle of <see cref="Card"/>).</summary>
         public static readonly Color Enamel = Hex(0x17130f);
 
-        private static Texture2D white, plateOff, plateOn, here, chip, chipOn, card, cardOn, panel, well, screenBg, arrow, badge, shadow, glow;
+        private static Texture2D white, roundedWhite, plateOff, plateOn, here, chip, chipOn, card, cardOn, panel, well, screenBg, arrow, badge, shadow, glow;
         private static readonly System.Collections.Generic.Dictionary<string, Texture2D> glyphs = new System.Collections.Generic.Dictionary<string, Texture2D>();
 
         public static Texture2D White => Live(ref white, () => Solid(Color.white));
+
+        /// <summary>A white rounded box, to tint (the Train Status overview's cars).</summary>
+        public static Texture2D RoundedWhite => Live(ref roundedWhite, () => Rounded(Color.white, Color.white, Color.white, 6));
 
         /// <summary>A plate to press.</summary>
         public static Texture2D PlateOff => Live(ref plateOff, () => Rounded(Hex(0x3a332b), Hex(0x2a251f), Hex(0x5a4a33), 6));
@@ -155,6 +158,9 @@ namespace CommsTablet.Tablet
                         Line(0.39f, 0.8f, 0.39f, 0.26f, 0.07f), Line(0.61f, 0.74f, 0.61f, 0.2f, 0.07f));
                 case "ahead": // a climbing line of track, its end an arrow
                     return Join(Path(0.09f, 0.14f, 0.3f, 0.38f, 0.3f, 0.6f, 0.62f, 0.84f, 0.62f), Line(0.7f, 0.76f, 0.84f, 0.62f, 0.09f), Line(0.7f, 0.48f, 0.84f, 0.62f, 0.09f));
+                case "status": // a car on its wheels over the lines of a list
+                    return Join(RoundBox(0.5f, 0.68f, 0.31f, 0.13f, 0.04f), Disc(0.31f, 0.5f, 0.07f), Disc(0.69f, 0.5f, 0.07f),
+                        Line(0.2f, 0.32f, 0.8f, 0.32f, 0.08f), Line(0.2f, 0.17f, 0.62f, 0.17f, 0.08f));
                 case "light": // a bulb
                     return Join(Disc(0.5f, 0.6f, 0.21f), RoundBox(0.5f, 0.33f, 0.11f, 0.09f, 0.03f), Line(0.42f, 0.2f, 0.58f, 0.2f, 0.07f));
                 case "tools": // a wrench

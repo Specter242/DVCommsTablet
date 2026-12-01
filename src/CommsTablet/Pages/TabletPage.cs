@@ -128,11 +128,17 @@ namespace CommsTablet.Pages
         /// <summary>A pass of a page that <see cref="DrawsItself"/>, its plates drawn with <see cref="TabletSkin"/>.</summary>
         internal virtual void Draw() { }
 
+        /// <summary>How often the screen refreshes while the page shows, in seconds; 0 for the screen's own pace.</summary>
+        internal virtual float RefreshSeconds => 0f;
+
         /// <summary>The part of the canvas (pixels) where a press goes to <see cref="PressAt"/> at the point pressed, not to a plate; empty for none.</summary>
         internal virtual Rect PressArea => Rect.zero;
 
         /// <summary>A press in <see cref="PressArea"/>, at the canvas point the player pointed at.</summary>
         internal virtual void PressAt(Vector2 canvas) { }
+
+        /// <summary>The scroll wheel on an app with no radio mode (a list's pages); true if it took it.</summary>
+        internal virtual bool Scrolled(bool forward) => false;
 
         /// <summary>The status line of an app with no radio mode.</summary>
         internal virtual string Status => null;

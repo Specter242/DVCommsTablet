@@ -119,6 +119,7 @@ namespace CommsTablet.Map
             BookletReader.Forget();
             TabletMap.Forget();
             TabletAhead.Forget();
+            Status.TabletTrainStatus.Forget();
         }
     }
 }

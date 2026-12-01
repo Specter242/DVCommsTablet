@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8 (2026-11-30)
+
+- **Train Status**, a new app: each car's brakes, the train's weight and
+  length, and the jobs on each cut. With Realistic Brakes, its pressures
+  and cut-outs too.
+- **Fixed:** Track Ahead briefly showing a route behind the train while
+  moving.
+
 ## 0.1.7 (2026-11-27)
 
 - **VR:** the small buttons are easier to hit. Hold grip with an empty hand

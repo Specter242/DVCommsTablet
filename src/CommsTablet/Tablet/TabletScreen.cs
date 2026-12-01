@@ -338,7 +338,8 @@ namespace CommsTablet.Tablet
 
         private void Refresh()
         {
-            refreshAt = Time.unscaledTime + RefreshSeconds;
+            var every = radio.Current != null ? radio.Current.RefreshSeconds : 0f;
+            refreshAt = Time.unscaledTime + (every > 0f ? every : RefreshSeconds);
             seenVersion = radio.Version;
             // A page no longer offered (the cheat setting turned off, say) gives way to
             // another of its app's, or closes to the home screen.

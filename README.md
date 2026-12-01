@@ -54,6 +54,11 @@ guide). `src/CommsTablet/Guests/` is the host side.
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
 
+**0.1.8**: Train Status, a new app (each car's brakes, the train's
+weight and length, the jobs on each cut; with Realistic Brakes, its
+pressures and cut-outs); Track Ahead no longer flashes a route behind a
+moving train.
+
 **0.1.7**: in VR, the game's beam presses the button under its dot, and
 the buttons take a fingertip sooner; the inventory icon in the game's own
 style.

@@ -63,7 +63,7 @@ namespace CommsTablet.Tablet
 
         public static Look Plate, PlateOn, Here, Chip, ChipOn, Text, Small, SoftText, Brass2Text, Section, Big, Card, CardOn, Well, Strip, Panel, ScreenBg, Empty, Invisible;
 
-        public static Sprite White, Disc;
+        public static Sprite White, Disc, RoundWhite;
         public static Font Font;
 
         private static bool built;
@@ -76,6 +76,7 @@ namespace CommsTablet.Tablet
             Font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             White = Sliced(TabletArt.White, 0);
             Disc = Sliced(DiscTexture(64), 0);
+            RoundWhite = Sliced(TabletArt.RoundedWhite, 8);
             var plate = Sliced(TabletArt.PlateOff, 10);
             var on = Sliced(TabletArt.PlateOn, 10);
             var here = Sliced(TabletArt.Here, 10);
@@ -152,6 +153,9 @@ namespace CommsTablet.Tablet
         public static void Fill(Rect r, Color c) => TabletSurface.Current?.Fill(r, c);
 
         public static void Lamp(float x, float y, float size, Color c) => TabletSurface.Current?.Lamp(new Rect(x, y, size, size), c);
+
+        /// <summary>A rounded box filled with one color.</summary>
+        public static void Round(Rect r, Color c) => TabletSurface.Current?.Round(r, c);
 
         public static void Box(Rect r, Look look) => TabletSurface.Current?.Box(r, look);
 
