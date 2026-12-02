@@ -39,6 +39,9 @@ namespace CommsTablet.Pages
         internal override bool Available => Radio.Cargo != null && GameMembers.CargoResolves
             && Session.CheatMode && !Session.IsMultiplayerClient && Radios.Allow(r => r.cargoLoaderControl);
 
+        internal override bool CanUse => Radio.Cargo != null && GameMembers.CargoResolves
+            && Session.CheatMode && !Session.IsMultiplayerClientFresh && Radios.Allow(r => r.cargoLoaderControl);
+
         internal override string[] Sections => SectionNames;
 
         internal override string Hint => "Loads cars you spawned";

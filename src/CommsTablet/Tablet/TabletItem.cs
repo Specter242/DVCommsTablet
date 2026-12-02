@@ -314,12 +314,14 @@ namespace CommsTablet.Tablet
             return true;
         }
 
+        internal static bool CanGiveToPlayer(bool isClient, bool sharesItems) => !isClient || !sharesItems;
+
         public static string GiveToPlayer()
         {
             var camera = PlayerManager.ActiveCamera;
             if (camera == null)
                 return "No tablet: load a game first";
-            if (Session.IsMultiplayerClientFresh)
+            if (!CanGiveToPlayer(Session.IsMultiplayerClientFresh, Session.MultiplayerSharesItems))
                 return "In multiplayer, only the host can give tablets";
             var source = Template;
             if (source == null)

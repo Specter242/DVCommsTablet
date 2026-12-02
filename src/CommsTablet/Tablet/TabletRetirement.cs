@@ -70,9 +70,12 @@ namespace CommsTablet.Tablet
         internal static bool Included(string gameMode, int? startingItems) =>
             gameMode != "Career" || (startingItems ?? 0) >= (int)GameParams.StartingItemsType.Expanded;
 
-        internal static List<StartingItems.StartingItem> WithTabletOnce(SaveGameData data, List<StartingItems.StartingItem> items)
+        internal static List<StartingItems.StartingItem> WithTabletOnce(SaveGameData data, List<StartingItems.StartingItem> items) =>
+            WithTabletOnce(data, items, TabletItem.CanGiveToPlayer(Session.IsMultiplayerClientFresh, Session.MultiplayerSharesItems));
+
+        internal static List<StartingItems.StartingItem> WithTabletOnce(SaveGameData data, List<StartingItems.StartingItem> items, bool canGive)
         {
-            if (data == null || items == null || data.GetBool(GivenKey) == true
+            if (data == null || items == null || !canGive || data.GetBool(GivenKey) == true
                 || !Included(data.GetString("Game_mode"), data.GetInt("Starting_items")))
                 return items;
             if (items.Any(i => i.item?.ItemPrefabName == TabletItem.PrefabName))

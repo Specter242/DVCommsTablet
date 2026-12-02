@@ -114,7 +114,10 @@ radio's work it does goes through the game's own code, as the radio's
 does, and Multiplayer's checks apply to it. Engineers is hidden on
 clients unless AI Engineer allows driving there. Change is hidden on
 clients: Car Changer does not share its changes between players, so only
-the host can change cars, and only the host sees those changes.
+the host can change cars, and only the host sees those changes. Startup,
+Damage, and buying work trains are also for the host only. A guest can
+use "Give me a comms tablet" when the Multiplayer mod doesn't share items
+between players; when it does, the host gives tablets.
 
 ## Removing it
 

@@ -111,7 +111,11 @@ namespace CommsTablet.Pages
         internal override void Act(int action) => Radio.Restart();
     }
 
-    /// <summary>The radio's Startup mode: point at a locomotive and use the tablet to start it.</summary>
+    /// <summary>
+    /// The radio's Startup mode: point at a locomotive and use the tablet to start it.
+    /// Hidden on a Multiplayer client because stock Startup mutates reservoirs, boilers,
+    /// and oil locally without a single host-authoritative request.
+    /// </summary>
     internal sealed class StartupPage : ToolPage
     {
         internal StartupPage(TabletRadio radio) : base(radio) { }
@@ -122,14 +126,18 @@ namespace CommsTablet.Pages
         internal override ICommsRadioMode Mode => Radio.Startup;
 
         internal override bool Available =>
-            Radio.Startup != null && Session.CheatMode && Radios.Allow(r => r.carStartupControl);
+            Radio.Startup != null && Session.CheatMode && !Session.IsMultiplayerClient && Radios.Allow(r => r.carStartupControl);
+
+        internal override bool CanUse =>
+            Radio.Startup != null && Session.CheatMode && !Session.IsMultiplayerClientFresh && Radios.Allow(r => r.carStartupControl);
 
         internal override string Guide => "Point at a locomotive and use the tablet to start it up.";
     }
 
     /// <summary>
     /// The radio's Damage mode: arm it, set the damage (below 10 percent it
-    /// derails instead), then use the tablet at a car.
+    /// derails instead), then use the tablet at a car. Hidden on a Multiplayer
+    /// client because stock Damage mutates damage and derailment locally.
     /// </summary>
     internal sealed class DamagePage : ToolPage
     {
@@ -144,7 +152,10 @@ namespace CommsTablet.Pages
         internal override ICommsRadioMode Mode => Radio.Damage;
 
         internal override bool Available =>
-            Radio.Damage != null && Session.CheatMode && Radios.Allow(r => r.carDamageControl);
+            Radio.Damage != null && Session.CheatMode && !Session.IsMultiplayerClient && Radios.Allow(r => r.carDamageControl);
+
+        internal override bool CanUse =>
+            Radio.Damage != null && Session.CheatMode && !Session.IsMultiplayerClientFresh && Radios.Allow(r => r.carDamageControl);
 
         internal override string Guide =>
             "Press ARM, set the damage with LESS and MORE (below 10%, it derails instead), then point at a car and use the tablet.";
@@ -153,6 +164,8 @@ namespace CommsTablet.Pages
 
         internal override void Act(int action)
         {
+            if (Session.IsMultiplayerClientFresh)
+                return;
             if (!Stepping)
                 Radio.Use();
             else if (action == 0)

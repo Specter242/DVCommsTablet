@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9 (2026-12-02)
+
+- **Multiplayer:** a guest can give themselves a tablet when the Multiplayer
+  mod doesn't share items between players.
+- **Multiplayer:** Startup, Damage, and buying work trains are for the host
+  only.
+
 ## 0.1.8 (2026-11-30)
 
 - **Train Status**, a new app: each car's brakes, the train's weight and

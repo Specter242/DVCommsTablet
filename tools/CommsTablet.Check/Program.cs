@@ -782,9 +782,12 @@ namespace CommsTablet.Check
         private static void Optional(List<string> mods)
         {
             if (mods.Contains("Multiplayer"))
+            {
                 Check(AccessTools.TypeByName("Multiplayer.Components.Networking.World.NetworkedItemManager") is Type manager
                       && AccessTools.DeclaredMethod(manager, "BuildPrefabLookup") != null,
                     "Multiplayer's item lookup (tablet on clients)");
+                MultiplayerSync();
+            }
             if (mods.Contains("CCL.Importer"))
             {
                 var handler = AccessTools.TypeByName("CCL.Importer.WorkTrains.WorkTrainPurchaseHandler");
@@ -833,6 +836,228 @@ namespace CommsTablet.Check
                 var theirs = AccessTools.TypeByName("RealisticFiring.Items.FireIronLoading") is Type loading
                     ? AccessTools.DeclaredMethod(loading, "LoadPrefab") : null;
                 Check(theirs != null && TabletLoading.IsLoader(theirs), "Realistic Firing's LoadPrefab is chained, not replaced");
+            }
+        }
+
+        private static bool simClient;
+        private static bool simFreshClient;
+        private static bool simServer;
+        private static bool simUseCalled;
+        private static bool simStepCalled;
+        private static bool simRestartCalled;
+        private static bool simStartupOnUseCalled;
+        private static bool simDamageOnUseCalled;
+        private static readonly bool neverInvoke = false;
+
+        private static bool FakeSessionRunning(out bool client, out bool server, bool forceRefresh, ref bool __result)
+        {
+            client = forceRefresh ? simFreshClient : simClient;
+            server = simServer;
+            __result = true;
+            return false;
+        }
+
+        private static bool FakeCheatMode(ref bool __result)
+        {
+            __result = true;
+            return false;
+        }
+
+        private static bool FakeWorkTrainsSelling(ref bool __result)
+        {
+            __result = true;
+            return false;
+        }
+
+        private static bool FakeSummonAvailable(ref bool __result)
+        {
+            __result = true;
+            return false;
+        }
+
+        private static bool FakeRadioUse() { simUseCalled = true; return false; }
+        private static bool FakeRadioStep() { simStepCalled = true; return false; }
+        private static bool FakeRadioRestart() { simRestartCalled = true; return false; }
+        private static bool FakeRadioSound() => false;
+        private static bool FakeCanvasIsOn(ref bool __result) { __result = false; return false; }
+        private static bool FakeStartupOnUse() { simStartupOnUseCalled = true; return false; }
+        private static bool FakeDamageOnUse() { simDamageOnUseCalled = true; return false; }
+        private static void EmptyItemPostfix() { }
+        private static bool LoggingItemPrefix() { Console.Write(""); return true; }
+        private static Exception FinalizerItemStub(Exception __exception) => __exception;
+        private static void ReadOnlyStoragePostfix()
+        {
+            if (neverInvoke)
+                _ = ((StorageController)null).GetAllStorageItems();
+        }
+        private static void AffirmativeDeliveryStub()
+        {
+            if (neverInvoke)
+                ((StorageController)null).AddItemToWorldStorage((UnityEngine.GameObject)null);
+        }
+
+        private static T Alive<T>() where T : UnityEngine.Object
+        {
+            var value = (T)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(T));
+            AccessTools.Field(typeof(UnityEngine.Object), "m_CachedPtr").SetValue(value, new IntPtr(1));
+            return value;
+        }
+
+        private static void MultiplayerSync()
+        {
+            Check(Session.IsEmptyVoidIl(null) && Session.IsEmptyVoidIl(Array.Empty<byte>())
+                  && Session.IsEmptyVoidIl(new byte[] { 0x2A })
+                  && Session.IsEmptyVoidIl(new byte[] { 0x00, 0x2A })
+                  && Session.IsEmptyVoidIl(new byte[] { 0x00, 0x00, 0x2A })
+                  && !Session.IsEmptyVoidIl(new byte[] { 0x02, 0x2A }),
+                "empty-void IL detection matches ret and any leading nops before ret alone");
+            Check(TabletItem.CanGiveToPlayer(false, false) && TabletItem.CanGiveToPlayer(false, true)
+                  && TabletItem.CanGiveToPlayer(true, false) && !TabletItem.CanGiveToPlayer(true, true),
+                "GiveToPlayer allows guests when Multiplayer does not share items and defers to host when it does");
+
+            // Starting kit honors the same host-only grant rule without discarding tablets already in the list.
+            var saveData = new SaveGameData();
+            saveData.SetString("Game_mode", "FreeRoam");
+            var existingSpec = Alive<InventoryItemSpec>();
+            var existingList = new List<DV.Items.StartingItems.StartingItem>
+            {
+                new DV.Items.StartingItems.StartingItem { item = existingSpec },
+            };
+            var emptyList = new List<DV.Items.StartingItems.StartingItem>();
+            var blockedEmpty = TabletStartingItems.WithTabletOnce(saveData, emptyList, canGive: false);
+            var blockedExisting = TabletStartingItems.WithTabletOnce(saveData, existingList, canGive: false);
+            Check(blockedEmpty.Count == 0 && saveData.GetBool(TabletStartingItems.GivenKey) != true
+                  && blockedExisting.Count == 1 && ReferenceEquals(blockedExisting[0].item, existingSpec),
+                "starting kit does not grant a local tablet or set GivenKey when host item sharing is active, while preserving existing tablets");
+
+            var clientType = AccessTools.TypeByName("Multiplayer.Networking.Managers.Client.NetworkClient");
+            var handler = clientType != null ? AccessTools.Method(clientType, "OnCommonItemChangePacket") : null;
+            Check(handler != null, "Multiplayer NetworkClient.OnCommonItemChangePacket resolves");
+            if (handler != null)
+            {
+                var stock = Session.MultiplayerSharesItems;
+                var harmony = new Harmony("CommsTablet.Check.ItemSync");
+                try
+                {
+                    harmony.Patch(handler, postfix: new HarmonyMethod(typeof(Program), nameof(EmptyItemPostfix)));
+                    var withEmptyPostfix = Session.MultiplayerSharesItems;
+                    harmony.Patch(handler, prefix: new HarmonyMethod(typeof(Program), nameof(LoggingItemPrefix)));
+                    var withLoggingPrefix = Session.MultiplayerSharesItems;
+                    harmony.Patch(handler, finalizer: new HarmonyMethod(typeof(Program), nameof(FinalizerItemStub)));
+                    var withFinalizer = Session.MultiplayerSharesItems;
+                    harmony.Patch(handler, postfix: new HarmonyMethod(typeof(Program), nameof(ReadOnlyStoragePostfix)));
+                    var withReadOnlyStorage = Session.MultiplayerSharesItems;
+                    harmony.Patch(handler, postfix: new HarmonyMethod(typeof(Program), nameof(AffirmativeDeliveryStub)));
+                    var withDelivery = Session.MultiplayerSharesItems;
+                    harmony.UnpatchAll(harmony.Id);
+                    var restored = Session.MultiplayerSharesItems;
+                    Check(!stock && !withEmptyPostfix && !withLoggingPrefix && !withFinalizer && !withReadOnlyStorage && withDelivery && !restored,
+                        "MultiplayerSharesItems stays false for empty/logging/finalizer/read-only-storage patches, becomes true only on affirmative item delivery, and restores on unpatch",
+                        $"stock={stock} empty={withEmptyPostfix} log={withLoggingPrefix} fin={withFinalizer} readOnly={withReadOnlyStorage} delivery={withDelivery} restored={restored}");
+                }
+                finally
+                {
+                    harmony.UnpatchAll(harmony.Id);
+                }
+            }
+
+            var pagesHarmony = new Harmony("CommsTablet.Check.MultiplayerPages");
+            var canvasConcrete = AccessTools.TypeByName("DV.UI.CanvasController");
+            var canvasType = canvasConcrete?.BaseType;
+            var canvasSingleton = canvasType != null ? typeof(DV.Utils.SingletonBehaviour<>).MakeGenericType(canvasType) : null;
+            var canvasField = canvasSingleton != null ? AccessTools.Field(canvasSingleton, "_instance") : null;
+            var prevCanvas = canvasField?.GetValue(null);
+            try
+            {
+                if (canvasField != null && canvasConcrete != null)
+                {
+                    var canvas = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(canvasConcrete);
+                    AccessTools.Field(typeof(UnityEngine.Object), "m_CachedPtr").SetValue(canvas, new IntPtr(1));
+                    canvasField.SetValue(null, canvas);
+                    pagesHarmony.Patch(AccessTools.Method(canvasType, "IsOn", new[] { canvasType.GetGenericArguments()[0] }),
+                        prefix: new HarmonyMethod(typeof(Program), nameof(FakeCanvasIsOn)));
+                }
+                pagesHarmony.Patch(AccessTools.DeclaredMethod(typeof(Session), "Running"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeSessionRunning)));
+                pagesHarmony.Patch(AccessTools.PropertyGetter(typeof(Session), "CheatMode"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeCheatMode)));
+                pagesHarmony.Patch(AccessTools.PropertyGetter(typeof(WorkTrains), "Selling"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeWorkTrainsSelling)));
+                pagesHarmony.Patch(AccessTools.PropertyGetter(typeof(CommsTablet.Pages.SummonPage), "Available"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeSummonAvailable)));
+                pagesHarmony.Patch(AccessTools.DeclaredMethod(typeof(TabletRadio), "Use"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeRadioUse)));
+                pagesHarmony.Patch(AccessTools.DeclaredMethod(typeof(TabletRadio), "Step"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeRadioStep)));
+                pagesHarmony.Patch(AccessTools.DeclaredMethod(typeof(TabletRadio), "Restart"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeRadioRestart)));
+                pagesHarmony.Patch(AccessTools.DeclaredMethod(typeof(TabletRadio), "Sound"),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeRadioSound)));
+                pagesHarmony.Patch(AccessTools.DeclaredMethod(typeof(CommsRadioStartup), nameof(CommsRadioStartup.OnUse)),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeStartupOnUse)));
+                pagesHarmony.Patch(AccessTools.DeclaredMethod(typeof(CommsRadioDamage), nameof(CommsRadioDamage.OnUse)),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FakeDamageOnUse)));
+
+                var radio = Alive<TabletRadio>();
+                AccessTools.PropertySetter(typeof(TabletRadio), nameof(TabletRadio.Startup)).Invoke(radio, new object[] { Alive<CommsRadioStartup>() });
+                AccessTools.PropertySetter(typeof(TabletRadio), nameof(TabletRadio.Damage)).Invoke(radio, new object[] { Alive<CommsRadioDamage>() });
+                var startup = new CommsTablet.Pages.StartupPage(radio);
+                var damage = new CommsTablet.Pages.DamagePage(radio);
+                var summon = new CommsTablet.Pages.SummonPage(radio);
+                var buy = new CommsTablet.Pages.BuyPage(radio, summon);
+
+                simClient = simFreshClient = false; simServer = false;
+                var sp = startup.Available && damage.Available && buy.Available;
+                simClient = simFreshClient = true; simServer = true;
+                var host = startup.Available && damage.Available && buy.Available;
+                simClient = simFreshClient = true; simServer = false;
+                var guestHidden = !startup.Available && !damage.Available && !buy.Available;
+                Check(sp && host && guestHidden,
+                    "Startup, Damage, and Buy pages are hidden on multiplayer clients and available on hosts and single-player",
+                    $"sp={sp} host={host} guestHidden={guestHidden}");
+
+                // Stale cached single-player role while fresh lookup sees a newly connected multiplayer client.
+                simClient = false; simFreshClient = true; simServer = false;
+                var staleAvailable = startup.Available && damage.Available;
+                var freshBlocked = !startup.CanUse && !damage.CanUse;
+                var useMode = AccessTools.DeclaredMethod(typeof(TabletRadio), "UseMode");
+                var currentProp = AccessTools.PropertySetter(typeof(TabletRadio), nameof(TabletRadio.Current));
+                simStartupOnUseCalled = simDamageOnUseCalled = false;
+                currentProp.Invoke(radio, new object[] { startup });
+                useMode.Invoke(radio, null);
+                currentProp.Invoke(radio, new object[] { damage });
+                useMode.Invoke(radio, null);
+                var stalePhysicalUseBlocked = !simStartupOnUseCalled && !simDamageOnUseCalled;
+                Check(staleAvailable && freshBlocked && stalePhysicalUseBlocked,
+                    "physical tablet UseMode blocks Startup and Damage via fresh client check even when cached Available is stale",
+                    $"staleAvail={staleAvailable} freshBlocked={freshBlocked} startupUse={simStartupOnUseCalled} damageUse={simDamageOnUseCalled}");
+
+                simUseCalled = simStepCalled = simRestartCalled = false;
+                damage.Act(0);
+                var damageBlockedOnGuest = !simUseCalled && !simStepCalled && !simRestartCalled;
+                simClient = simFreshClient = false; simServer = false;
+                damage.Act(0);
+                var damageWorksOnSp = simUseCalled;
+                Check(damageBlockedOnGuest && damageWorksOnSp,
+                    "DamagePage.Act blocks execution on multiplayer clients while working in single-player");
+
+                // Simulate choosing a livery and pressing Buy a second time while cached role is stale.
+                var livery = Alive<DV.ThingTypes.TrainCarLivery>();
+                var forSale = (List<DV.ThingTypes.TrainCarLivery>)AccessTools.Field(typeof(CommsTablet.Pages.BuyPage), "forSale").GetValue(buy);
+                forSale.Add(livery);
+                AccessTools.Field(typeof(CommsTablet.Pages.BuyPage), "chosen").SetValue(buy, livery);
+                simClient = false; simFreshClient = true; simServer = false;
+                buy.Press(0);
+                var buyBlockedNotice = buy.Notice != null && buy.Notice.Contains("only the host")
+                    && AccessTools.Field(typeof(CommsTablet.Pages.BuyPage), "chosen").GetValue(buy) == null;
+                Check(buyBlockedNotice,
+                    "BuyPage.Press blocks local purchase on multiplayer clients with a host-only notice even when cached role is stale",
+                    buy.Notice);
+            }
+            finally
+            {
+                canvasField?.SetValue(null, prevCanvas);
+                pagesHarmony.UnpatchAll(pagesHarmony.Id);
             }
         }
     }

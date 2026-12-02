@@ -372,7 +372,7 @@ namespace CommsTablet.Tablet
                     Changed();
                 return;
             }
-            if (page?.Mode == null)
+            if (page?.Mode == null || !page.CanUse)
                 return;
             page.Mode.OnUse();
             page.Used();
@@ -415,7 +415,7 @@ namespace CommsTablet.Tablet
         internal bool Step(bool forward)
         {
             var mode = Current?.Mode;
-            if (mode == null || mode.ButtonBehaviour != ButtonBehaviourType.Override)
+            if (mode == null || !Current.CanUse || mode.ButtonBehaviour != ButtonBehaviourType.Override)
                 return false;
             if (!Held)
             {

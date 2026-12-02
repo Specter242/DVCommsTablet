@@ -54,6 +54,10 @@ guide). `src/CommsTablet/Guests/` is the host side.
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
 
+**0.1.9**: in Multiplayer, a guest can give themselves a tablet when the
+Multiplayer mod doesn't share items; Startup, Damage, and buying work
+trains are for the host only.
+
 **0.1.8**: Train Status, a new app (each car's brakes, the train's
 weight and length, the jobs on each cut; with Realistic Brakes, its
 pressures and cut-outs); Track Ahead no longer flashes a route behind a

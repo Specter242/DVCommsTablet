@@ -28,7 +28,7 @@ namespace CommsTablet.Pages
 
         internal override ICommsRadioMode Mode => null;
 
-        internal override bool Available => WorkTrains.Selling && summon.Available;
+        internal override bool Available => WorkTrains.Selling && summon.Available && !Session.IsMultiplayerClient;
 
         internal override string EmptyText => "Every work train is bought.\nSummon them from the Crew tab.";
 
@@ -66,6 +66,13 @@ namespace CommsTablet.Pages
             {
                 chosen = livery;
                 Notice = null;
+                return;
+            }
+            if (Session.IsMultiplayerClientFresh)
+            {
+                Notice = "In multiplayer, only the host can buy work trains";
+                Radio.Sound(Radio.Summon != null ? Radio.Summon.cancelSound : null);
+                chosen = null;
                 return;
             }
             var inventory = SingletonBehaviour<Inventory>.Instance;

@@ -40,6 +40,8 @@ namespace CommsTablet
         private static readonly Type Lifecycle = AccessTools.TypeByName("Multiplayer.Components.Networking.NetworkLifecycle");
         private static readonly PropertyInfo ClientRunning = Lifecycle == null ? null : AccessTools.Property(Lifecycle, "IsClientRunning");
         private static readonly PropertyInfo ServerRunning = Lifecycle == null ? null : AccessTools.Property(Lifecycle, "IsServerRunning");
+        private static readonly Type MultiplayerClient = AccessTools.TypeByName("Multiplayer.Networking.Managers.Client.NetworkClient");
+        private static readonly MethodInfo ItemChangeHandler = MultiplayerClient == null ? null : AccessTools.Method(MultiplayerClient, "OnCommonItemChangePacket");
         private static UnityEngine.Object lifecycle;
         private static float nextLifecycleCheck;
         private static bool sceneHooked;
@@ -55,6 +57,78 @@ namespace CommsTablet
 
         /// <summary>Whether this game hosts a Multiplayer session: its server runs. False without the Multiplayer mod.</summary>
         internal static bool IsMultiplayerHost => Running(out _, out var server, forceRefresh: false) && server;
+
+        /// <summary>
+        /// Whether the installed Multiplayer mod (or a mod patching its receiver)
+        /// actually delivers world items to clients. Stock 0.1.16.0's client item
+        /// handler is an empty void method, so a host cannot give tablets to guests.
+        /// </summary>
+        internal static bool MultiplayerSharesItems => HandlerSharesItems(ItemChangeHandler);
+
+        internal static bool HandlerSharesItems(MethodBase handler)
+        {
+            if (handler == null)
+                return false;
+            try
+            {
+                var il = handler.GetMethodBody()?.GetILAsByteArray();
+                if (!IsEmptyVoidIl(il))
+                    return true;
+                var patches = Harmony.GetPatchInfo(handler);
+                if (patches == null)
+                    return false;
+                foreach (var patch in patches.Prefixes.Concat(patches.Postfixes))
+                    if (PatchDeliversItems(patch?.PatchMethod))
+                        return true;
+                return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static bool PatchDeliversItems(MethodInfo patch)
+        {
+            if (patch == null || IsEmptyVoidIl(patch.GetMethodBody()?.GetILAsByteArray()))
+                return false;
+            try
+            {
+                foreach (var instruction in PatchProcessor.GetOriginalInstructions(patch))
+                {
+                    if (instruction.operand is MethodInfo called && IsItemDeliveryMethod(called))
+                        return true;
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            return false;
+        }
+
+        private static bool IsItemDeliveryMethod(MethodInfo method)
+        {
+            var type = method?.DeclaringType?.FullName;
+            if (type == "Multiplayer.Components.Networking.World.NetworkedItemManager")
+                return method.Name == "ReceiveSnapshots";
+            if (type == "DV.StorageController" || type == "StorageController")
+                return method.Name == "AddItemToWorldStorage" || method.Name == "AddItemToInventory"
+                    || method.Name == "AddItemToLostAndFound";
+            return false;
+        }
+
+        internal static bool IsEmptyVoidIl(byte[] il)
+        {
+            if (il == null || il.Length == 0)
+                return true;
+            if (il[il.Length - 1] != 0x2A)
+                return false;
+            for (var i = 0; i < il.Length - 1; i++)
+                if (il[i] != 0x00)
+                    return false;
+            return true;
+        }
 
         private static void OnSceneLoaded(UnityEngine.SceneManagement.Scene _, UnityEngine.SceneManagement.LoadSceneMode __) =>
             nextLifecycleCheck = 0f;

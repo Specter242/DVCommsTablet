@@ -64,6 +64,9 @@ namespace CommsTablet.Pages
         /// <summary>Whether the radio would offer this mode now, and the members it needs resolved.</summary>
         internal abstract bool Available { get; }
 
+        /// <summary>Uncached check before dispatching a physical tablet action so a newly connected client cannot use a stale page.</summary>
+        internal virtual bool CanUse => Available;
+
         /// <summary>Sub-lists the page switches between ("LOCOS", "CARS"), or none.</summary>
         internal virtual string[] Sections => null;
 
