@@ -312,7 +312,9 @@ namespace CommsTablet.Status
             else
             {
                 f.Unit = BrakeUnit.Bar;
-                f.Cylinder = BrakesLink.Pressure(car, "BrakeCylinder");
+                var brakes = car.brakeSystem;
+                f.Cylinder = BrakeRules.CopiedCylinder(BrakesLink.Pressure(car, "BrakeCylinder"), brakes.hasCompressor,
+                    brakes.brakeCylinderPressureCalculation == DV.Simulation.Brake.BrakeSystem.BrakeCylinderPressureCalculation.Regular, brakes.brakeCylinderPressure);
                 f.Pipe = BrakesLink.Pressure(car, "BrakePipe");
                 f.Reservoir = BrakesLink.Pressure(car, "AuxiliaryReservoir");
             }

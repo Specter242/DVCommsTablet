@@ -154,6 +154,24 @@ namespace CommsTablet.Check
             check(BrakeRules.Applied(vacuum), "and on at 12 in across its piston");
             ConsistMath.Summarize(new[] { Car("a", 1, pipe: 5, reservoir: 2), Car("b", 1, pipe: 0, reservoir: 0) }, Joined(2), false, false, s);
             check(s.Charging == 1 && s.NoAir == 1, "the summary counts cars charging and with no air");
+
+            // A tender or slug copying its engine, where Realistic Brakes' API has no cylinder for it (tracker #156).
+            check(Math.Abs(BrakeRules.CopiedCylinder(double.NaN, false, false, 3.4) - 2.4) < 1e-9, "a copying tender with no API reading has the cylinder the game copied to it, gauge");
+            check(BrakeRules.CopiedCylinder(1.5, false, false, 3.4) == 1.5 && BrakeRules.CopiedCylinder(0, false, false, 3.4) == 0, "the API's own reading, 0 too, comes first");
+            check(double.IsNaN(BrakeRules.CopiedCylinder(double.NaN, true, false, 3.4)) && double.IsNaN(BrakeRules.CopiedCylinder(double.NaN, false, true, 3.4))
+                  && double.IsNaN(BrakeRules.CopiedCylinder(double.NaN, true, true, 3.4)), "an engine's, or a car with its own valve's, missing reading stays missing");
+            var on = Car("t", 60, cylinder: BrakeRules.CopiedCylinder(double.NaN, false, false, 3.4), reservoir: double.NaN);
+            var off = Car("t", 60, cylinder: BrakeRules.CopiedCylinder(double.NaN, false, false, 1.0), reservoir: double.NaN);
+            var dry = Car("t", 60, cylinder: 0, pipe: 0.1, reservoir: double.NaN);
+            check(BrakeRules.Applied(on) && !BrakeRules.Applied(off) && BrakeRules.Charge(on) == ChargeState.Unknown && BrakeRules.Charge(dry) == ChargeState.Unknown,
+                "a copying tender reads on or off, its charge unknown for want of a reservoir, an empty pipe's too");
+            ConsistMath.Summarize(new[] { on, off, dry }, Joined(3), false, false, s);
+            check(s.Applied == 1 && s.Released == 2 && s.Unknown == 0 && s.NoAir == 0 && s.Charging == 0, "and counts on or off, not unknown, no air, or charging",
+                $"on {s.Applied}, off {s.Released}, unknown {s.Unknown}, no air {s.NoAir}, charging {s.Charging}");
+            // Its hose to the engine shut: it keeps the last pressure, and the train says the air stops there.
+            var cut = new[] { Car("e", 120, loco: true), on };
+            ConsistMath.Summarize(cut, new[] { new JointFacts { Coupled = true, HosesJoined = true, CocksOpen = false } }, false, false, s);
+            check(s.Applied == 1 && s.Released == 1 && s.AirStopsAfter == 0 && s.AirStop == AirStop.CockClosed, "cut off from its engine, a tender still on counts on, and the air's stop between them is told");
         }
 
         private static void Strip()

@@ -166,6 +166,17 @@ namespace CommsTablet.Core.Consist
         public static bool Applied(CarFacts car) =>
             !double.IsNaN(car.Cylinder) && car.Cylinder >= (car.Unit == BrakeUnit.InchesHg ? AppliedInches : AppliedBar);
 
+        /// <summary>
+        /// An air-braked car's cylinder, gauge bar, where Realistic Brakes runs
+        /// it: the API's reading. Where it has none (NaN, whatever the version)
+        /// for a tender or slug copying its engine (no compressor, and a cylinder not worked
+        /// out from its own valve), the pressure the game copied to it, which
+        /// it brakes by: <paramref name="stockAbsolute"/> (tracker #156). Any
+        /// other missing reading stays missing.
+        /// </summary>
+        public static double CopiedCylinder(double api, bool hasCompressor, bool ownValve, double stockAbsolute) =>
+            double.IsNaN(api) && !hasCompressor && !ownValve ? stockAbsolute - 1.0 : api;
+
         public static bool HandbrakeApplied(CarFacts car) => car.HasHandbrake && car.Handbrake >= HandbrakeOn;
 
         public static ChargeState Charge(CarFacts car)

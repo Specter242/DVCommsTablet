@@ -54,6 +54,10 @@ guide). `src/CommsTablet/Guests/` is the host side.
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
 
+**0.1.10**: the shop shelf shows a tablet with its price tag; with Realistic
+Brakes, Train Status reads the brake of a tender that brakes with its
+engine.
+
 **0.1.9**: in Multiplayer, a guest can give themselves a tablet when the
 Multiplayer mod doesn't share items; Startup, Damage, and buying work
 trains are for the host only.

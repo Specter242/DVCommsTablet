@@ -193,6 +193,36 @@ namespace CommsTablet.Tablet
             }
         }
 
+        private static Material shelfScreen;
+
+        /// <summary>The tablet's shell with its screen showing the home page, for the shops' shelves: its page and material are one for all, and kept.</summary>
+        internal static Transform ShelfModel(Transform parent)
+        {
+            var shell = Build(parent);
+            if (shelfScreen == null)
+            {
+                Texture2D page = null;
+                try
+                {
+                    page = TabletScreen.SamplePage();
+                }
+                catch (System.Exception error)
+                {
+                    Main.Mod?.Logger.Warning("The comms tablet on the shelf has no page to show (" + error.Message + "); its screen stays dark");
+                }
+                shelfScreen = page != null
+                    ? new Material(Shader.Find("Unlit/Texture")) { mainTexture = page }
+                    : new Material(Shader.Find("Standard")) { color = new Color(0.02f, 0.025f, 0.03f) };
+                shelfScreen.name = "CommsTablet_ShelfScreen";
+            }
+            var display = new GameObject("[comms tablet shelf screen]");
+            display.transform.SetParent(shell, false);
+            display.transform.localPosition = TabletScreen.SurfacePosition;
+            display.AddComponent<MeshFilter>().sharedMesh = TabletScreen.SurfaceMesh();
+            display.AddComponent<MeshRenderer>().sharedMaterial = shelfScreen;
+            return shell;
+        }
+
         /// <summary>The tablet's shell with its screen showing the home page, for an icon; let go with <see cref="DestroyIconModel"/>.</summary>
         private static GameObject IconModel()
         {

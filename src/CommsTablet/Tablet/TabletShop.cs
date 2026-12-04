@@ -78,7 +78,7 @@ namespace CommsTablet.Tablet
                     tag.sellingItemSpec = spec;
                     ShowTablet(copy);
                     copy.transform.SetParent(source.transform.parent, false);
-                    // Where the neighbor's tag is, as Realistic Firing places its tablet.
+                    // Where the neighbor's tag starts; the shop's shelves then give each tag a space of its own (ShopShelves).
                     copy.transform.localPosition = source.transform.localPosition;
                     copy.transform.localRotation = source.transform.localRotation;
                     Object.Destroy(holder);
@@ -99,21 +99,41 @@ namespace CommsTablet.Tablet
             }
         }
 
-        // The neighbor's display model gives way to a small tablet shell. The
-        // tag's name and price are TextMeshPro texts on the same tag
-        // (ScanItemCashRegisterModule.itemNameText, itemPriceText): they stay.
-        private static void ShowTablet(GameObject shelfItem)
+        private static readonly AccessTools.FieldRef<ScanItemCashRegisterModule, TMPro.TextMeshPro> NameText =
+            AccessTools.FieldRefAccess<ScanItemCashRegisterModule, TMPro.TextMeshPro>("itemNameText");
+        private static readonly AccessTools.FieldRef<ScanItemCashRegisterModule, TMPro.TextMeshPro> PriceText =
+            AccessTools.FieldRefAccess<ScanItemCashRegisterModule, TMPro.TextMeshPro>("itemPriceText");
+
+        // The shelf copy at nine tenths, leaning back: inside the clinometers' space (0.376 m wide, 0.395 deep, 0.53 high).
+        private const float ShelfScale = 0.9f, ShelfLean = 20f, ShelfFront = 0.08f;
+
+        /// <summary>
+        /// Leaves of the neighbor's tag its price plate (the branch with the
+        /// name and price texts, the plate behind them, and the scanner's
+        /// collider) and stands a tablet where its models were. The clinometer's
+        /// tag holds nine models, each with a printed name of its own, a
+        /// TextMeshPro text like the plate's (read in game, 2026-12-02).
+        /// </summary>
+        internal static void ShowTablet(GameObject shelfItem)
         {
-            var renderers = shelfItem.GetComponentsInChildren<Renderer>(true)
-                .Where(r => r.GetComponent<TMPro.TMP_Text>() == null).ToArray();
-            var anchor = renderers.FirstOrDefault()?.transform;
-            foreach (var renderer in renderers)
-                renderer.enabled = false;
-            if (anchor == null)
-                return;
-            var shell = TabletBody.Build(anchor);
-            var scale = Mathf.Max(1e-4f, anchor.lossyScale.x);
-            shell.localScale = Vector3.one * (0.42f / scale);
+            var root = shelfItem.transform;
+            var tag = shelfItem.GetComponent<ScanItemCashRegisterModule>();
+            var name = NameText(tag);
+            var price = PriceText(tag);
+            foreach (var child in root.Cast<Transform>().ToArray())
+            {
+                if (name != null && name.transform.IsChildOf(child) || price != null && price.transform.IsChildOf(child))
+                    continue;
+                Object.DestroyImmediate(child.gameObject);
+            }
+            var display = TabletBody.ShelfModel(root);
+            // The tag's own z is out of the shelf and its y = 0 the shelf's top; the screen faces the model's -z.
+            var lean = ShelfLean * Mathf.Deg2Rad;
+            var height = TabletItem.Size.y * ShelfScale;
+            display.localScale = Vector3.one * ShelfScale;
+            display.localRotation = Quaternion.LookRotation(new Vector3(0f, -Mathf.Sin(lean), -Mathf.Cos(lean)), new Vector3(0f, Mathf.Cos(lean), -Mathf.Sin(lean)));
+            display.localPosition = new Vector3(0f, height * 0.5f * Mathf.Cos(lean) + TabletItem.Thickness * 0.5f * Mathf.Sin(lean) * ShelfScale,
+                -ShelfFront - height * 0.5f * Mathf.Sin(lean));
         }
 
         // A register hooks up its shelf tags once, when it comes on; one
@@ -144,5 +164,28 @@ namespace CommsTablet.Tablet
     {
         private static void Prefix(GlobalShopController __instance) =>
             __instance.shopItemsData?.RemoveAll(d => d == null || d.item == null);
+    }
+
+    /// <summary>
+    /// The shelves place the tags in turn, at random, and stop at the first
+    /// that finds no space; it would hang where the tags start. A tablet's tag
+    /// left so is hidden.
+    /// </summary>
+    [HarmonyPatch(typeof(ShopShelves), nameof(ShopShelves.SpawnShopItems))]
+    internal static class TabletShelfPlace
+    {
+        private static void Prefix(Shop shop, out Vector3? __state) => __state = Tag(shop)?.transform.position;
+
+        private static void Postfix(Shop shop, bool __result, Vector3? __state)
+        {
+            var tag = Tag(shop);
+            if (__result || tag == null || !__state.HasValue || tag.transform.position != __state.Value)
+                return;
+            tag.gameObject.SetActive(false);
+            Main.Mod?.Logger.Warning($"No space on the shelves of {shop.name} for the comms tablet; it is not sold there this time");
+        }
+
+        private static ScanItemCashRegisterModule Tag(Shop shop) => shop == null || shop.scanItemResourceModules == null ? null
+            : shop.scanItemResourceModules.FirstOrDefault(t => t != null && t.sellingItemSpec != null && t.sellingItemSpec.ItemPrefabName == TabletItem.PrefabName);
     }
 }

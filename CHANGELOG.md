@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10 (2026-12-03)
+
+- **Fixed:** the tablet on the shop shelf. It shows a tablet with its price
+  tag, where it showed floating labels.
+- **Fixed:** with Realistic Brakes, Train Status showed no brake reading for
+  a tender that brakes with its engine.
+
 ## 0.1.9 (2026-12-02)
 
 - **Multiplayer:** a guest can give themselves a tablet when the Multiplayer

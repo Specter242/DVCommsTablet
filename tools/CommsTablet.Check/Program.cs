@@ -160,6 +160,10 @@ namespace CommsTablet.Check
             Check(AccessTools.DeclaredMethod(radio, "OnDestroy") != null, "CommsRadioController.OnDestroy (radio registry)");
             Check(AccessTools.DeclaredMethod(radio, nameof(CommsRadioController.PlayAudioFromRadio)) != null, "CommsRadioController.PlayAudioFromRadio (quiet steps)");
             Check(AccessTools.DeclaredMethod(typeof(DV.Shops.GlobalShopController), "Awake") != null, "GlobalShopController.Awake (shop)");
+            Check(AccessTools.Field(typeof(DV.Shops.ScanItemCashRegisterModule), "itemNameText")?.FieldType.FullName == "TMPro.TextMeshPro"
+                  && AccessTools.Field(typeof(DV.Shops.ScanItemCashRegisterModule), "itemPriceText")?.FieldType.FullName == "TMPro.TextMeshPro"
+                  && AccessTools.DeclaredMethod(typeof(DV.Shops.ShopShelves), "SpawnShopItems")?.ReturnType == typeof(bool),
+                "a shelf tag's name and price texts, and the shelves' placing of tags");
             Check(AccessTools.Field(typeof(DV.CashRegister.CashRegisterWithModules), "buyButton") != null
                   && AccessTools.Method(typeof(DV.CashRegister.CashRegisterWithModules), "OnUnitsToBuyChanged") != null,
                 "the cash register's buy button and units handler (shop tag)");
