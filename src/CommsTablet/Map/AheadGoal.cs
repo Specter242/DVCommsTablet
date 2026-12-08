@@ -34,6 +34,9 @@ namespace CommsTablet.Map
         /// <summary>The place on the track to stop, or null to bring the whole train onto it.</summary>
         public double? Offset;
 
+        /// <summary>The cars the job's task moves there, or null for a goal the player set.</summary>
+        public List<Car> Cars;
+
         public bool SameAs(AheadGoal other) => other != null && other.Track == Track && other.JobId == JobId && other.Offset == Offset;
 
         /// <summary>
@@ -56,8 +59,27 @@ namespace CommsTablet.Map
             };
         }
 
-        /// <summary>The goal the first of these cars with a move to make gives, or null.</summary>
-        internal static AheadGoal ForCars(TrackNetwork network, IReadOnlyList<TrainCar> carsFromFarthest)
+        /// <summary>A track to show the train on, with no job and no stop: the SPOT tab's own pick.</summary>
+        internal static AheadGoal ForTrack(TrackNetwork network, int track, string why) =>
+            new AheadGoal { Track = track, Name = TrackName(network.Tracks[track].LogicTrack()), Why = why };
+
+        /// <summary>Whether a track has a name on the booklets ("OWN-B6L"), not only an internal ID: a yard's or an industry's track.</summary>
+        internal static bool IsNamed(TrackNetwork network, int track)
+        {
+            var rail = track >= 0 && track < network.Tracks.Length ? network.Tracks[track] : null;
+            var logic = rail != null ? rail.LogicTrack() : null;
+            if (logic == null || logic.ID == null || string.IsNullOrEmpty(logic.ID.yardId))
+                return false;
+            var name = TrackName(logic);
+            return !string.IsNullOrEmpty(name) && name != "?" && name.IndexOf('#') < 0;
+        }
+
+        /// <summary>
+        /// The goal the first of these cars with a move to make gives, or null.
+        /// <paramref name="evenThere"/> counts a car already on its task's track
+        /// as still having that move, for the SPOT tab, which shows it lined up.
+        /// </summary>
+        internal static AheadGoal ForCars(TrackNetwork network, IReadOnlyList<TrainCar> carsFromFarthest, bool evenThere = false)
         {
             var jobs = SingletonBehaviour<JobsManager>.Instance;
             if (jobs == null)
@@ -74,7 +96,7 @@ namespace CommsTablet.Map
                     Current(task, leaves);
                 foreach (var task in leaves)
                 {
-                    var goal = Move(network, job, task, logic);
+                    var goal = Move(network, job, task, logic, evenThere);
                     if (goal != null)
                         return goal;
                 }
@@ -82,14 +104,14 @@ namespace CommsTablet.Map
             return null;
         }
 
-        private static AheadGoal Move(TrackNetwork network, Job job, Task task, Car car)
+        private static AheadGoal Move(TrackNetwork network, Job job, Task task, Car car, bool evenThere)
         {
             var type = task.InstanceTaskType;
             if (type != TaskType.Transport && type != TaskType.Warehouse)
                 return null;
             var data = task.GetTaskData();
             var to = data.destinationTrack;
-            if (to == null || data.cars == null || !data.cars.Contains(car) || car.CurrentTrack == to)
+            if (to == null || data.cars == null || !data.cars.Contains(car) || (!evenThere && car.CurrentTrack == to))
                 return null;
             var rail = to.RailTrack();
             if (rail == null || !network.TryGetTrack(rail, out var index))
@@ -99,7 +121,7 @@ namespace CommsTablet.Map
                 why = "Job destination";
             else
                 why = data.warehouseTaskType == WarehouseTaskType.Loading ? "Load here" : "Unload here";
-            return new AheadGoal { Track = index, Name = TrackName(to), Why = why, JobId = job.ID };
+            return new AheadGoal { Track = index, Name = TrackName(to), Why = why, JobId = job.ID, Cars = data.cars };
         }
 
         private static void Current(Task task, List<Task> into)

@@ -59,6 +59,11 @@ the tablet just as you would the radio.
   weight and length. It shows the train you are in or on, else your
   last loco's, else the nearest one. With Realistic Brakes it reads that
   mod's pressures, cut-outs, and G/P setting.
+  SPOT is for switching: COUPLE counts down to the next car in car lengths
+  (a 40 ft car) and warns when you're too fast to couple; SPOT draws your
+  train on the industry, station, or yard track it's on (or heading into)
+  with the room to each end, and on a job's track shows how many of its
+  cars are on and when they're lined up.
 - **Map:** the same map as Switches, straight from the home screen.
 - **Tools:** Rerail, Clear, Startup, and Damage, as on the radio.
 - **Light:** switches the tablet's flashlight on and off.

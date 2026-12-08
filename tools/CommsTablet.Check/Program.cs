@@ -93,6 +93,7 @@ namespace CommsTablet.Check
             BookletChecks.Run(Check);
             TrackAheadChecks.Run(Check);
             TrainStatusChecks.Run(Check, mods);
+            SpotChecks.Run(Check);
             Optional(mods);
 
             Console.WriteLine($"{passed} checks passed, {Failures.Count} failed");

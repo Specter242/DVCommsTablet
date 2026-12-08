@@ -54,6 +54,9 @@ guide). `src/CommsTablet/Guests/` is the host side.
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
 
+**0.1.11**: Train Status has a SPOT tab for switching: the distance to
+couple in car lengths, and your train's place on the track it's on.
+
 **0.1.10**: the shop shelf shows a tablet with its price tag; with Realistic
 Brakes, Train Status reads the brake of a tender that brakes with its
 engine.

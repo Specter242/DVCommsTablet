@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.11 (2026-12-07)
+
+- **Train Status: SPOT**, a new tab for switching. COUPLE counts down the
+  distance to the next car in car lengths (one 40 ft car), and warns when
+  you're too fast to couple. SPOT draws your train on the track it's on,
+  with the room to each end; on a job's track it shows how many of the
+  job's cars are on it and turns green when they're lined up.
+
 ## 0.1.10 (2026-12-03)
 
 - **Fixed:** the tablet on the shop shelf. It shows a tablet with its price

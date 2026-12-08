@@ -308,13 +308,20 @@ namespace CommsTablet.Map
             return true;
         }
 
-        private static Func<int, int> SelectedBranch(TrackNetwork network)
+        internal static Func<int, int> SelectedBranch(TrackNetwork network)
         {
             var junctions = network.Junctions;
             return j => j >= 0 && j < junctions.Length && junctions[j] != null ? junctions[j].selectedBranch : 0;
         }
 
         private static double Clamp(double length, double offset) => Math.Max(0, Math.Min(length, offset));
+
+        /// <summary>How far a car's front and rear couplers stand beyond its front and rear bogies, in meters.</summary>
+        public static (double Front, double Rear) Overhangs(TrainCar car)
+        {
+            var g = Geometry(car);
+            return (g.FrontOverhang, g.RearOverhang);
+        }
 
         /// <summary>A car's coupler overhangs beyond its outer bogies, measured once.</summary>
         private static CarGeometry Geometry(TrainCar car)

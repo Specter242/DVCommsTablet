@@ -44,6 +44,8 @@ namespace CommsTablet.Status
 
         private static TrainView shown;
         private static string why;
+        // The status line when nothing about the train needs doing, which the SPOT tab may replace with the approach.
+        private static string statusQuiet;
         // The status strip's line, made at each pass: the screen reads it every frame.
         private static string status = "";
 
@@ -76,6 +78,7 @@ namespace CommsTablet.Status
             shownFirst = 0;
             shownLast = -1;
             TrainStatusReader.Forget();
+            TabletSpot.Forget();
         }
 
         // ---- The pass ------------------------------------------------------
@@ -96,6 +99,13 @@ namespace CommsTablet.Status
             Totals(shown);
             if (page.Shows == TrainStatusPage.Kind.Cars)
                 Cars(page, shown);
+            else if (page.Shows == TrainStatusPage.Kind.Spot)
+            {
+                TabletSpot.Draw(shown);
+                // The strip says what most needs doing about the train; else the approach.
+                if (status == statusQuiet)
+                    status = TabletSpot.StatusLine() ?? status;
+            }
             else
                 Cuts(page, shown);
         }
@@ -395,7 +405,7 @@ namespace CommsTablet.Status
         }
 
         /// <summary>A car's body in its job's color; a loco in brass, a car with no job in grey.</summary>
-        private static Color BodyColor(TrainView v, int at)
+        internal static Color BodyColor(TrainView v, int at)
         {
             if (v.Facts[at].Loco)
                 return Brass;
@@ -837,8 +847,8 @@ namespace CommsTablet.Status
             if (s.Charging > 0)
                 return $"{Count(s.Charging, "car is", "cars are")} still charging";
             if (v.Guest)
-                return "Read from the host's train as Multiplayer sends it";
-            return s.Applied > 0 ? $"{Count(s.Applied, "brake", "brakes")} on, every car's air through" : "Every brake off, every car's air through";
+                return statusQuiet = "Read from the host's train as Multiplayer sends it";
+            return statusQuiet = s.Applied > 0 ? $"{Count(s.Applied, "brake", "brakes")} on, every car's air through" : "Every brake off, every car's air through";
         }
 
         /// <summary>A cut's name and its job: its kind, whether it is taken, and where its cars go next.</summary>
