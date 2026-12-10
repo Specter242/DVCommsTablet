@@ -10,10 +10,8 @@ namespace CommsTablet.Status
     {
         private const float Left = 12, Width = 1056;
         private const float CoupleTop = 248, CoupleHeight = 252, SpotTop = 508, SpotHeight = 260;
-        /// <summary>Closing faster than this within 1½ car lengths is too fast to couple, in m/s (5 km/h).</summary>
-        private const double CouplingSpeed = 1.4;
-        /// <summary>Closing faster than this within five car lengths wants slowing, in m/s (15 km/h).</summary>
-        private const double NearSpeed = 4.2;
+        /// <summary>Within this many car lengths a closed coupler turns red and takes the status line (#199).</summary>
+        private const double ClosedNearCars = 2;
 
         private static readonly Color Rail = Hex("4a4138"), TrackOn = Hex("2c4a2a"), TrackEdge = Hex("5c9a52"), Loose = Hex("7a7062"), Other = Hex("6a6258"), Tick = Hex("8a7f6c");
         private static readonly Color Alarm = Hex("ff7b5c");
@@ -57,6 +55,13 @@ namespace CommsTablet.Status
             var s = shown;
             if (s == null || s.Why != null)
                 return null;
+            var closed = ClosedWords(s);
+            if (closed != null && s.Gap / CarLengths.Meters < ClosedNearCars)
+                return closed;
+            // A switch the train fouls, unless a car is close (#202).
+            var sw = SwitchLine(s);
+            if (sw != null && (double.IsNaN(s.Gap) || s.Gap / CarLengths.Meters >= ClosedNearCars))
+                return sw;
             if (s.Goal != null && s.Lined)
                 return $"Lined up on {s.Goal.Name}: every one of the job's cars is on the track";
             if (!double.IsNaN(s.Gap))
@@ -73,7 +78,7 @@ namespace CommsTablet.Status
             var end = EndName(v, s.CoupleFromFirst);
             string motion;
             if (s.Closing > 0.3)
-                motion = $"moving toward {end}";
+                motion = $"moving toward {end}  " + Tint($"{s.Closing * 3.6:F0} km/h", BandColor(CoupleSpeeds.Band(s.Closing, s.Latch)));
             else if (s.Closing < -0.3)
                 motion = $"moving away from {end}";
             else
@@ -87,11 +92,15 @@ namespace CommsTablet.Status
                 line = $"to <b>{Id(s.Target)}</b>" + Tint(s.TargetCutCount > 1 ? $"  ·  a cut of {s.TargetCutCount}" : "  ·  a lone car", Soft);
                 if (s.TargetJob != null)
                     line += Tint("  ·  job ", Soft) + s.TargetJob;
-                var cars = s.Gap / CarLengths.Meters;
-                if (s.Closing > CouplingSpeed && cars < 1.5)
-                    warn = "Too fast to couple";
-                else if (s.Closing > NearSpeed && cars < 5)
-                    warn = "Slow down";
+                warn = CoupleSpeeds.Words(CoupleSpeeds.Warn(s.Closing, s.Gap / CarLengths.Meters, s.Latch));
+                // A closed coupler (ZCouplers, auto-coupling off): amber, red within two cars.
+                var closed = ClosedWords(s);
+                if (closed != null)
+                {
+                    var near = s.Gap / CarLengths.Meters < ClosedNearCars;
+                    Label(new Rect(card.x + 600, card.y + 6, card.width - 616, 30), $"<b>{closed}</b>",
+                        Heading21.With(TextAnchor.MiddleRight).Tinted(near ? Alarm : Brass2));
+                }
             }
             else if (!double.IsNaN(s.Buffer))
             {
@@ -166,6 +175,15 @@ namespace CommsTablet.Status
                 x += w;
             }
             Label(new Rect(xt, rail + 8, Math.Max(120, r.xMax - xt), 26), Id(s.Target), Small20);
+            // A closed coupler at its end of the gap.
+            if (s.NeedsOpen && (s.OursClosed || s.TheirsClosed))
+            {
+                var tone = s.Gap / CarLengths.Meters < ClosedNearCars ? Alarm : Brass2;
+                if (s.OursClosed)
+                    Lamp(x0 - 8, rail - 24, 14, tone);
+                if (s.TheirsClosed)
+                    Lamp(xt - 6, rail - 24, 14, tone);
+            }
             // The gap itself, the dashes the call counts down.
             if (xt - x0 > 6)
                 for (var dx = x0 + 2; dx < xt - 2; dx += 14)
@@ -204,8 +222,11 @@ namespace CommsTablet.Status
             if (g == null)
             {
                 Label(new Rect(card.x + 16, card.y + 6, 700, 30), "SPOT", Heading21);
-                Label(new Rect(card.x + 16, card.y + 60, card.width - 32, 120),
+                Label(new Rect(card.x + 16, card.y + 36, card.width - 32, 64),
                     "Not on a yard or industry track, and none within 20 cars ahead.\nA job's track, or one picked on the Switches map, shows here too.", Centered(SoftText));
+                // The train alone, for its switches (#202).
+                if (s.Switches.Count > 0)
+                    SpotDrawing(v, s, new Rect(card.x + 16, card.y + 104, card.width - 32, card.height - 112));
                 return;
             }
             var heading = $"SPOT   {Tint("·   " + g.Why + ":", Soft)}  <b>{g.Name}</b>";
@@ -303,6 +324,15 @@ namespace CommsTablet.Status
                 high = Math.Max(high, Math.Min(s.Line.Exit, wanted) + 0.5 * cl);
                 clippedAhead = s.Line.Exit > wanted;
             }
+            // The switches the train fouls, and those within a few cars of it (#202).
+            foreach (var sw in s.Switches)
+            {
+                if (sw.Call.State == ClearState.Fouling || (sw.Hi > low - 3 * cl && sw.Lo < high + 3 * cl))
+                {
+                    low = Math.Min(low, Math.Max(sw.Lo, -s.TrainLength - 6 * cl) - 0.5 * cl);
+                    high = Math.Max(high, Math.Min(sw.Hi, 6 * cl) + 0.5 * cl);
+                }
+            }
             var scale = (float)(r.width / (high - low));
             Func<double, float> X = d => r.x + (float)((d - low) * scale);
 
@@ -324,7 +354,12 @@ namespace CommsTablet.Status
                     else
                     {
                         Lamp(a - 6, rail - 5, 12, Tick);
-                        Label(new Rect(a - 60, rail + 14, 120, 24), "switch", TickText);
+                        // A switch drawn with its clearance says so itself.
+                        var drawn = false;
+                        foreach (var sw in s.Switches)
+                            drawn |= Math.Abs(X(sw.Points) - a) < 40;
+                        if (!drawn)
+                            Label(new Rect(a - 60, rail + 14, 120, 24), "switch", TickText);
                     }
                 }
                 if (!clippedAhead && s.Line.Buffer)
@@ -350,8 +385,68 @@ namespace CommsTablet.Status
                 Bogie(X(-car.NearBogie), rail, car.Job, car.NearOn, r);
                 Bogie(X(-car.FarBogie), rail, car.Job, car.FarOn, r);
             }
+            SwitchMarks(s, r, rail, X);
             // Which way "more" is: toward the measured end, at the right.
             Label(new Rect(r.x, r.y - 2, r.width, 24), $"{EndName(v, s.SpotFromFirst)} ►", Small20.With(TextAnchor.MiddleRight));
+        }
+
+        /// <summary>
+        /// Each switch on the drawing (#202): its points, its fouling zone along
+        /// the train's leg to the clearance point (amber while the train fouls
+        /// it, green once clear), and above the train how far to clear it, or
+        /// "in the clear", and the way it is lined.
+        /// </summary>
+        private static void SwitchMarks(SpotView s, Rect r, float rail, Func<double, float> X)
+        {
+            var labels = new System.Collections.Generic.List<float>();
+            // Those the train fouls first, so their words win the room.
+            for (var pass = 0; pass < 2; pass++)
+            {
+                foreach (var sw in s.Switches)
+                {
+                    if ((sw.Call.State == ClearState.Fouling) != (pass == 0))
+                        continue;
+                    var p = X(sw.Points);
+                    var a = Math.Max(r.x, X(sw.Lo));
+                    var b = Math.Min(r.xMax, X(sw.Hi));
+                    var color = SwitchColor(sw.Call.State);
+                    if (b > a)
+                        Fill(new Rect(a, rail - 3, b - a, 9), color);
+                    // The clearance point: the zone's end away from the points.
+                    var clear = Math.Abs(X(sw.Lo) - p) > Math.Abs(X(sw.Hi) - p) ? X(sw.Lo) : X(sw.Hi);
+                    if (clear >= r.x && clear <= r.xMax)
+                        Fill(new Rect(clear - 1.5f, rail - 12, 3, 27), color);
+                    if (p < r.x || p > r.xMax)
+                        continue;
+                    Fill(new Rect(p - 2, rail - 16, 4, 35), Cream);
+                    var mid = (p + clear) * 0.5f;
+                    var free = true;
+                    foreach (var l in labels)
+                        free &= Math.Abs(l - mid) > 230;
+                    if (!free)
+                        continue;
+                    labels.Add(mid);
+                    var words = SwitchClearance.Words(sw.Call);
+                    var call = $"<b>{words}</b>";
+                    var lined = sw.LinedSide != null ? Tint($" · lined {sw.LinedSide}", sw.LinedForTrain ? Soft : Brass2) : "";
+                    var x = Mathf.Clamp(mid - 140, r.x, r.xMax - 280);
+                    Label(new Rect(x, rail - 66, 280, 26), Tint(call, color) + lined, TickText);
+                }
+            }
+        }
+
+        private static Color SwitchColor(ClearState state) => state == ClearState.Fouling ? Brass2 : state == ClearState.Clear ? Ok : Tick;
+
+        /// <summary>The status line for the switch the train fouls nearest to clearing, or null.</summary>
+        private static string SwitchLine(SpotView s)
+        {
+            SpotSwitch? best = null;
+            foreach (var sw in s.Switches)
+                if (sw.Call.State == ClearState.Fouling && (best == null || sw.Call.Distance < best.Value.Call.Distance))
+                    best = sw;
+            if (best == null)
+                return null;
+            return $"{CarLengths.Call(best.Value.Call.Distance, "Under ¼ car")} to clear the switch";
         }
 
         private static void Bogie(float x, float rail, bool job, bool on, Rect r)
@@ -370,6 +465,19 @@ namespace CommsTablet.Status
             if (v.Facts[count - 1].Loco)
                 return "the loco end";
             return v.Facts[0].Loco ? "the far end" : "the right end";
+        }
+
+        private static Color BandColor(SpeedBand band) => band == SpeedBand.Over ? Alarm : band == SpeedBand.Fast ? Brass2 : Ok;
+
+        /// <summary>The closed-coupler warning for the car ahead, or null: only with ZCouplers needing both open.</summary>
+        private static string ClosedWords(SpotView s)
+        {
+            if (!s.NeedsOpen || double.IsNaN(s.Gap) || (!s.OursClosed && !s.TheirsClosed))
+                return null;
+            var part = s.Part ?? "coupler";
+            if (s.OursClosed && s.TheirsClosed)
+                return $"Both {part}s closed";
+            return s.OursClosed ? $"Your {part} is closed" : $"{Id(s.Target)}'s {part} is closed";
         }
 
         private static string Id(TrainCar car) => car != null && car.logicCar != null ? car.logicCar.ID : car != null ? car.ID : "?";

@@ -321,7 +321,7 @@ namespace CommsTablet.Tablet
             var camera = PlayerManager.ActiveCamera;
             if (camera == null)
                 return "No tablet: load a game first";
-            if (!CanGiveToPlayer(Session.IsMultiplayerClientFresh, Session.MultiplayerSharesItems))
+            if (!Session.MayGiveItems)
                 return "In multiplayer, only the host can give tablets";
             var source = Template;
             if (source == null)

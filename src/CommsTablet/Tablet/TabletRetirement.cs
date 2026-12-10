@@ -71,7 +71,7 @@ namespace CommsTablet.Tablet
             gameMode != "Career" || (startingItems ?? 0) >= (int)GameParams.StartingItemsType.Expanded;
 
         internal static List<StartingItems.StartingItem> WithTabletOnce(SaveGameData data, List<StartingItems.StartingItem> items) =>
-            WithTabletOnce(data, items, TabletItem.CanGiveToPlayer(Session.IsMultiplayerClientFresh, Session.MultiplayerSharesItems));
+            WithTabletOnce(data, items, Session.MayGiveItems);
 
         internal static List<StartingItems.StartingItem> WithTabletOnce(SaveGameData data, List<StartingItems.StartingItem> items, bool canGive)
         {

@@ -126,11 +126,13 @@ namespace CommsTablet.Tablet
             var statusCars = new TrainStatusPage(this, TrainStatusPage.Kind.Cars);
             var statusCuts = new TrainStatusPage(this, TrainStatusPage.Kind.Cuts);
             var statusSpot = new TrainStatusPage(this, TrainStatusPage.Kind.Spot);
+            var statusService = new TrainStatusPage(this, TrainStatusPage.Kind.Service);
             var rerail = new RerailPage(this);
             var clear = new ClearPage(this);
             var startup = new StartupPage(this);
             var damage = new DamagePage(this);
-            Pages.AddRange(new TabletPage[] { summon, buy, spawn, cargo, paint, wheels, change, switches, map, mapApp, ahead, statusCars, statusCuts, statusSpot, rerail, clear, startup, damage });
+            var items = new ItemsPage(this);
+            Pages.AddRange(new TabletPage[] { summon, buy, spawn, cargo, paint, wheels, change, switches, map, mapApp, ahead, statusCars, statusCuts, statusSpot, statusService, rerail, clear, startup, damage, items });
             // The game's own interface glyphs where it has one (a paint roller is drawn in their style).
             Apps.Add(new TabletApp("Vehicles", "UI_TrainLoco", "vehicles", summon, buy, spawn));
             Apps.Add(new TabletApp("Cargo", "UI_Item", "cargo", cargo));
@@ -139,8 +141,8 @@ namespace CommsTablet.Tablet
             Apps.Add(new TabletApp("Map", "UI_Map", "map", mapApp));
             Apps.Add(new TabletApp("Track Ahead", null, "ahead", ahead));
             // The player's train at a glance: its weight, length, each car's brakes, and the jobs on its cuts (decision 25).
-            Apps.Add(new TabletApp("Train Status", null, "status", statusCars, statusCuts, statusSpot));
-            Apps.Add(new TabletApp("Tools", "UI_Mods", "tools", rerail, clear, startup, damage));
+            Apps.Add(new TabletApp("Train Status", null, "status", statusCars, statusCuts, statusSpot, statusService));
+            Apps.Add(new TabletApp("Tools", "UI_Mods", "tools", rerail, clear, startup, damage, items));
             // The radio's flashlight, a tile that switches it, offered where the player's radio has its Light.
             // Not on the mount: the light is the item's, put away there.
             Apps.Add(new TabletApp("Light", "UI_Light", "light", ToggleLight, () => LightOn,

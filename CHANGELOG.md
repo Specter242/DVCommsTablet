@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.12 (2026-12-10)
+
+- **Train Status: SERVICE tab.** Your loco drawn with its fuel, water,
+  coal, sand and condition at a glance, what needs doing, how long your
+  supplies last, and the nearest water, coal, fuel, sand and repairs with
+  the switches to throw. With Realistic Firing, its boiler, fire and feed
+  too. ◄ ► step through the locos in a consist.
+- **SPOT: switches.** Each switch near the train, and how many cars until
+  you're in the clear.
+- **SPOT: coupling.** "Too fast to couple" above 4 mph and "Slow down"
+  above 10 mph, the closing speed, and with Zeibach's Couplers a warning
+  when a coupler is closed.
+- **Tools: ITEMS tab.** Spawn any of the game's items, gadgets or
+  licenses in front of you, each shown with its picture. A cheat: shown
+  with the cheat setting, and not to a multiplayer guest.
+
 ## 0.1.11 (2026-12-07)
 
 - **Train Status: SPOT**, a new tab for switching. COUPLE counts down the

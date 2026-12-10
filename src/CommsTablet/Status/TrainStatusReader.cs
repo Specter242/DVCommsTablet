@@ -131,11 +131,10 @@ namespace CommsTablet.Status
             var fromFirst = TrainOrder.FromFirst(count, anchorIndex, anchorIndex >= 0 && FrontTowardFirst(set, anchorIndex));
 
             var rb = BrakesLink.Active;
-            var guest = Session.IsMultiplayerClient;
             view.Where = where;
             view.Distance = distance;
             view.RealisticBrakes = rb;
-            view.Guest = guest;
+            view.Guest = false;
             view.Equipment = null;
             view.Lead = null;
             view.PlayerAt = -1;
@@ -148,6 +147,9 @@ namespace CommsTablet.Status
                 var c = set.cars[TrainOrder.IndexAt(count, fromFirst, p)];
                 view.Cars.Add(c);
                 var facts = Take();
+                // Another game's train (a Multiplayer host's; under DvMp, its driver's): only what it sends.
+                var guest = Session.Follows(c);
+                view.Guest |= guest;
                 Read(c, facts, rb, guest);
                 view.Facts.Add(facts);
                 if (view.Lead == null && facts.Loco)

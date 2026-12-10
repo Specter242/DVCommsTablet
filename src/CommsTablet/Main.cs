@@ -58,6 +58,7 @@ namespace CommsTablet
                 modEntry.Logger.Error($"The game has changed under the tablet ({missing}); the pages that need it stay hidden");
             modEntry.OnGUI = DrawSettings;
             Map.MapWorld.Hook();
+            Tablet.DvMpItems.Hook();
             var harmony = new Harmony(modEntry.Info.Id);
             FailedPatches = PatchEachClass(harmony, AccessTools.GetTypesFromAssembly(typeof(Main).Assembly),
                 error => modEntry.Logger.Error(error));

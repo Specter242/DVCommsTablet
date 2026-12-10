@@ -18,6 +18,8 @@ namespace CommsTablet.Pages
             Cuts,
             /// <summary>The approach to a cut and the spot on the job's track (#193).</summary>
             Spot,
+            /// <summary>Supplies, condition and the pit stop (#200).</summary>
+            Service,
         }
 
         internal readonly Kind Shows;
@@ -35,7 +37,7 @@ namespace CommsTablet.Pages
 
         internal override string Name => "TRAIN STATUS";
 
-        internal override string Tab => Shows == Kind.Cars ? "CARS" : Shows == Kind.Spot ? "SPOT" : "CUTS";
+        internal override string Tab => Shows == Kind.Cars ? "CARS" : Shows == Kind.Spot ? "SPOT" : Shows == Kind.Service ? "SERVICE" : "CUTS";
 
         internal override string Label => "Train Status";
 
@@ -49,7 +51,7 @@ namespace CommsTablet.Pages
 
         internal override void Draw() => TabletTrainStatus.Draw(this);
 
- internal override float RefreshSeconds => Shows == Kind.Cuts ? 0f : 0.2f;
+ internal override float RefreshSeconds => Shows == Kind.Cuts ? 0f : Shows == Kind.Service ? 0.5f : 0.2f;
 
         internal override string Status => TabletTrainStatus.StatusFor(this);
 

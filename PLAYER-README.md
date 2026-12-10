@@ -123,6 +123,9 @@ the host can change cars, and only the host sees those changes. Startup,
 Damage, and buying work trains are also for the host only. A guest can
 use "Give me a comms tablet" when the Multiplayer mod doesn't share items
 between players; when it does, the host gives tablets.
+In a Multiplayer Rewrite (DvMp) session, which shares Car Changer's
+changes and items, Change works for every player and any player can
+give tablets.
 
 ## Removing it
 

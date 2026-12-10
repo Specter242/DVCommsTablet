@@ -164,4 +164,83 @@ namespace CommsTablet.Core.Spot
         /// </summary>
         public double Room(double nearestBack) => Buffer ? Exit : Exit + nearestBack;
     }
+
+    /// <summary>What the COUPLE card says about the closing speed.</summary>
+    public enum CoupleWarning
+    {
+        None,
+        /// <summary>Fast for five cars out: slow down.</summary>
+        SlowDown,
+        /// <summary>Over the coupling speed within 1½ cars.</summary>
+        TooFast,
+        /// <summary>Over the coupler mod's own latch limit within 1½ cars: it will not couple.</summary>
+        WontLatch,
+    }
+
+    /// <summary>How the closing speed is shown: green, amber or red.</summary>
+    public enum SpeedBand
+    {
+        Ok,
+        Fast,
+        Over,
+    }
+
+ public static class CoupleSpeeds
+    {
+        public const double Mph = 0.44704;
+        /// <summary>Above this, too fast to couple, in m/s (4 mph, 6.4 km/h).</summary>
+        public const double Coupling = 4 * Mph;
+        /// <summary>Above this, slow down, in m/s (10 mph, 16 km/h).</summary>
+        public const double Near = 10 * Mph;
+        /// <summary>Within this many car lengths the coupling speed applies.</summary>
+        public const double CouplingCars = 1.5;
+        /// <summary>Within this many car lengths the slow-down speed applies.</summary>
+        public const double NearCars = 5;
+
+        /// <summary>
+        /// The warning for a closing speed (m/s) at a gap (car lengths);
+        /// <paramref name="latch"/> is the coupler mod's latch limit in m/s,
+        /// NaN without one.
+        /// </summary>
+        public static CoupleWarning Warn(double closing, double gapCars, double latch)
+        {
+            if (gapCars < CouplingCars)
+            {
+                if (!double.IsNaN(latch) && closing > latch)
+                    return CoupleWarning.WontLatch;
+                if (closing > Coupling)
+                    return CoupleWarning.TooFast;
+            }
+            if (gapCars < NearCars && closing > Near)
+                return CoupleWarning.SlowDown;
+            return CoupleWarning.None;
+        }
+
+        /// <summary>
+        /// The closing speed's color: green to the coupling speed, amber
+        /// above it, red above the latch limit (without one, above the
+        /// slow-down speed).
+        /// </summary>
+        public static SpeedBand Band(double closing, double latch)
+        {
+            var red = double.IsNaN(latch) ? Near : latch;
+            if (closing > red)
+                return SpeedBand.Over;
+            if (closing > Coupling)
+                return SpeedBand.Fast;
+            return SpeedBand.Ok;
+        }
+
+        /// <summary>The words for a warning, or null.</summary>
+        public static string Words(CoupleWarning w)
+        {
+            switch (w)
+            {
+                case CoupleWarning.SlowDown: return "Slow down";
+                case CoupleWarning.TooFast: return "Too fast to couple";
+                case CoupleWarning.WontLatch: return "Too fast: the couplers won't latch";
+                default: return null;
+            }
+        }
+    }
 }

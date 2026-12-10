@@ -167,4 +167,22 @@ namespace CommsTablet.Tablet
                 Main.Mod?.Logger.Warning("The comms tablet could not join the item catalog; Multiplayer cannot make it on clients");
         }
     }
+
+    /// <summary>
+    /// DvMp makes a shared item on another player's game from the game's item catalog
+    /// (<c>Globals.G.Items.items</c>), as Multiplayer's lookup does (<see cref="MultiplayerItems"/>),
+    /// so the tablet joins the catalog when a world has loaded, with DvMp there. A guest loads the
+    /// host's save before its join state (the host's items, its own stashed ones) arrives, and a
+    /// host loads its world before anyone joins. Listing is idempotent.
+    /// </summary>
+    internal static class DvMpItems
+    {
+        internal static void Hook() => WorldStreamingInit.LoadingFinished += Loaded;
+
+        private static void Loaded()
+        {
+            if (Session.DvMp.Present && !TabletItem.RegisterAsGameItem())
+                Main.Mod?.Logger.Warning("The comms tablet could not join the item catalog; DvMp cannot make it on other players' games");
+        }
+    }
 }

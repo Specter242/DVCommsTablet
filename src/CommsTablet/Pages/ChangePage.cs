@@ -28,17 +28,18 @@ namespace CommsTablet.Pages
         private TabletChangeMode Change => Radio.Change;
 
         internal override bool Available =>
-            Radio.Change != null && !Session.IsMultiplayerClient && CarChangerLink.Present
+            Radio.Change != null && (Session.SharesCarChanges || !Session.IsMultiplayerClient) && CarChangerLink.Present
             && Radios.Allow(r => (GameMembers.RadioModes?.Invoke(r) ?? new List<ICommsRadioMode>())
                 .FirstOrDefault(m => m != null && m.GetType() == CarChangerLink.RadioMode));
 
+        // As shown: a DvMp guest's change goes to the host, which applies it for everyone.
         internal override bool CanUse =>
-            Radio.Change != null && !Session.IsMultiplayerClientFresh && CarChangerLink.Present
+            Radio.Change != null && (Session.SharesCarChanges || !Session.IsMultiplayerClientFresh) && CarChangerLink.Present
             && Radios.Allow(r => (GameMembers.RadioModes?.Invoke(r) ?? new List<ICommsRadioMode>())
                 .FirstOrDefault(m => m != null && m.GetType() == CarChangerLink.RadioMode));
 
         internal override string Hint => Change?.Car == null ? null
-            : Change.Reason ?? (Session.IsMultiplayerHost ? "Car Changer's changes show for you only" : "Press a change to switch it on or off");
+            : Change.Reason ?? (Session.IsMultiplayerHost && !Session.SharesCarChanges ? "Car Changer's changes show for you only" : "Press a change to switch it on or off");
 
         internal override string EmptyText => Change?.Car != null
             ? $"Car Changer has no changes for {Change.Car.ID}.\nUse the tablet at another car."

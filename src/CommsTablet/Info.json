@@ -2,7 +2,7 @@
   "Id": "CommsTablet",
   "DisplayName": "Comms Tablet",
   "Author": "Specter242",
-  "Version": "0.1.11",
+  "Version": "0.1.12",
   "ManagerVersion": "0.28.2",
   "AssemblyName": "CommsTablet.dll",
   "EntryMethod": "CommsTablet.Main.Load",
@@ -12,6 +12,7 @@
     "DoubleTrackMaps",
     "Interchanges",
     "Multiplayer",
+    "DvMp",
     "SkinManagerMod"
   ],
   "MultiplayerCompatibility": "All",

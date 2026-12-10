@@ -94,6 +94,7 @@ namespace CommsTablet.Check
             TrackAheadChecks.Run(Check);
             TrainStatusChecks.Run(Check, mods);
             SpotChecks.Run(Check);
+            ServiceChecks.Run(Check);
             Optional(mods);
 
             Console.WriteLine($"{passed} checks passed, {Failures.Count} failed");
@@ -174,6 +175,8 @@ namespace CommsTablet.Check
                   && AccessTools.Field(typeof(InventoryItemSpec), "itemIconSpriteDropped") != null,
                 "the inventory spec's prefab name and icon fields");
             Check(AccessTools.Field(typeof(DV.Shops.ShopItemData), "amount") != null, "ShopItemData.amount (shop stock)");
+            Check(AccessTools.Field(typeof(LocoSim.Implementations.MechanicalLubricator), "lubricationNormalized")?.FieldType == typeof(LocoSim.Implementations.Port),
+                "MechanicalLubricator.lubricationNormalized (SERVICE, #200)");
             Check(new[] { "cargoLoaderControl", "carPaintjobControl" }.All(f => AccessTools.Field(radio, f) is FieldInfo field && field.IsPublic),
                 "the radio's public Cargo and Paint modes (pages hidden where the radio has them off)");
             // The tablet's Paint mode takes these over from the stock one when the tablet is built.

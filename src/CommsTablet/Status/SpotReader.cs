@@ -22,6 +22,22 @@ namespace CommsTablet.Status
         internal bool Job;
     }
 
+    /// <summary>A switch near the train as the SPOT card draws it (#202), in the drawing's distances back from the measured end.</summary>
+    internal struct SpotSwitch
+    {
+        internal int Junction;
+        /// <summary>Where its points are, and its fouling zone along the leg the train uses: from the points to the clearance point.</summary>
+        internal double Points, Lo, Hi;
+        /// <summary>How the train stands to it, the way it moves (standing, toward the measured end).</summary>
+        internal ClearCall Call;
+        /// <summary>The side the switch is lined for ("left", "right", "straight"), or null when unknown.</summary>
+        internal string LinedSide;
+        /// <summary>Whether it is lined for the leg the train is on or comes to.</summary>
+        internal bool LinedForTrain;
+        /// <summary>Whether the clearance point came from the legs parting, else the fallback length.</summary>
+        internal bool Measured;
+    }
+
     /// <summary>One read of the SPOT tab: the gap to the first car ahead, and the job's track and how the train stands to it.</summary>
     internal sealed class SpotView
     {
@@ -45,6 +61,14 @@ namespace CommsTablet.Status
         internal double Buffer = double.NaN;
         /// <summary>The cars drawn behind the measured end: the end car's length, the next's.</summary>
         internal TrainCar EndCar, NextCar;
+        /// <summary>ZCouplers' safe coupling speed in m/s, above which it will not latch; NaN without it (#199).</summary>
+        internal double Latch = double.NaN;
+        /// <summary>Whether ZCouplers needs both couplers open to couple (on, auto-coupling off).</summary>
+        internal bool NeedsOpen;
+        /// <summary>What ZCouplers' profile calls the coupler: "knuckle" or "coupler".</summary>
+        internal string Part;
+        /// <summary>With <see cref="NeedsOpen"/>, whether our end's coupler, and the target's facing one, is closed.</summary>
+        internal bool OursClosed, TheirsClosed;
 
         // ---- SPOT ----
         internal AheadGoal Goal;
@@ -67,6 +91,14 @@ namespace CommsTablet.Status
         internal double More = double.NaN, Room = double.NaN;
         internal readonly List<SpotCar> Cars = new List<SpotCar>();
         internal double TrainLength;
+
+        // ---- SWITCHES (#202) ----
+        /// <summary>The switches the train stands on and those within reach of either end, nearest the measured end first.</summary>
+        internal readonly List<SpotSwitch> Switches = new List<SpotSwitch>();
+        /// <summary>Whether the clearance calls are for moving toward the measured end (the drawing's right).</summary>
+        internal bool ClearTowardSpot;
+        /// <summary>Whether the train stands: a switch not fouled is in the clear, a fouled one called the shorter way out.</summary>
+        internal bool ClearStanding;
     }
 
     /// <summary>
@@ -140,6 +172,10 @@ namespace CommsTablet.Status
             v.TargetCut.Clear();
             v.TargetCutCount = 0;
             v.EndCar = v.NextCar = null;
+            v.Latch = double.NaN;
+            v.NeedsOpen = false;
+            v.Part = null;
+            v.OursClosed = v.TheirsClosed = false;
             v.Closing = 0;
             v.Goal = null;
             v.Marks = false;
@@ -152,6 +188,9 @@ namespace CommsTablet.Status
             v.More = v.Room = double.NaN;
             v.Cars.Clear();
             v.TrainLength = 0;
+            v.Switches.Clear();
+            v.ClearTowardSpot = true;
+            v.ClearStanding = false;
         }
 
         private static void Fill(TrainView train, SpotView v)
@@ -179,8 +218,9 @@ namespace CommsTablet.Status
                 v.TrainLength += c.InterCouplerDistance;
             var branch = TrainSpans.SelectedBranch(network);
 
-            Couple(network, train, v, branch, firstAt, firstOut, lastAt, lastOut, towardFirst);
+            Couple(network, train, v, branch, firstAt, firstOut, firstOuterFront, lastAt, lastOut, lastOuterFront, towardFirst);
             Spot(network, train, v, branch, firstAt, firstOut, firstOuterFront, lastAt, lastOut, lastOuterFront, towardFirst);
+            Switches(network, train, v, branch, firstAt, firstOut, towardFirst);
         }
 
         private static bool CoupledTo(Coupler coupler, TrainCar other) =>
@@ -189,8 +229,13 @@ namespace CommsTablet.Status
         // ---- COUPLE ----------------------------------------------------------
 
         private static void Couple(TrackNetwork network, TrainView train, SpotView v, Func<int, int> branch,
-            TrackPosition firstAt, TrackDirection firstOut, TrackPosition lastAt, TrackDirection lastOut, double towardFirst)
+            TrackPosition firstAt, TrackDirection firstOut, bool firstOuterFront, TrackPosition lastAt, TrackDirection lastOut, bool lastOuterFront,
+            double towardFirst)
         {
+            var z = ZCouplersLink.Read();
+            v.Latch = z.SafeSpeed;
+            v.NeedsOpen = z.On && z.NeedsOpen;
+            v.Part = z.On ? ZCouplersLink.Part(z.ProfileId) : null;
             OtherCars(network, train);
             var pathFirst = AheadPath.Aligned(network.Graph, firstAt, firstOut, Reach, branch);
             var pathLast = AheadPath.Aligned(network.Graph, lastAt, lastOut, Reach, branch);
@@ -230,6 +275,13 @@ namespace CommsTablet.Status
             var job = jobs != null && target.logicCar != null ? jobs.GetJobOfCar(target.logicCar, true) : null;
             v.TargetJob = job?.ID;
             TargetCut(target, path, gap, v);
+            if (v.NeedsOpen)
+            {
+                var end = v.EndCar;
+                var outerFront = fromFirst ? firstOuterFront : lastOuterFront;
+                v.OursClosed = ZCouplersLink.Closed(outerFront ? end.frontCoupler : end.rearCoupler);
+                v.TheirsClosed = ZCouplersLink.Closed(NearerCoupler(target, end) ? target.frontCoupler : target.rearCoupler);
+            }
         }
 
         private static double DeadEndAt(AheadPath path) => path.End == AheadEnd.DeadEnd ? path.Length : double.PositiveInfinity;
@@ -351,7 +403,12 @@ namespace CommsTablet.Status
             }
             v.Goal = goal;
             if (goal == null)
+            {
+                // No track to spot on: the train alone, drawn from the end it moves toward, for its switches (#202).
+                v.SpotFromFirst = towardFirst > Standing || (towardFirst >= -Standing && v.CoupleFromFirst);
+                PlaceCars(train, v, null, null, firstOuterFront, lastOuterFront);
                 return;
+            }
             // The job's marks (N of M on, LINED UP) for a job's track or the player's pick; else the train's place alone.
             v.Marks = goal == chosen;
             var rail = network.Tracks[goal.Track];
@@ -404,40 +461,15 @@ namespace CommsTablet.Status
             v.Line = fromFirst ? lineFirst : lineLast;
 
             // Each car back from the measured end, and its bogies on the track or not.
-            var back = 0.0;
+            var back = PlaceCars(train, v, goal, logic, firstOuterFront, lastOuterFront);
             var farthest = double.NegativeInfinity;
             var nearest = double.PositiveInfinity;
-            TrainCar previous = null;
-            for (var k = 0; k < cars.Count; k++)
+            foreach (var sc in v.Cars)
             {
-                var at = fromFirst ? k : cars.Count - 1 - k;
-                var car = cars[at];
-                var frontFaces = previous == null ? (fromFirst ? firstOuterFront : lastOuterFront) : CoupledTo(car.frontCoupler, previous);
-                var len = (double)car.InterCouplerDistance;
-                var (front, rear) = TrainSpans.Overhangs(car);
-                var lc = car.logicCar;
-                var frontOn = lc != null && logic != null && lc.FrontBogieTrack == logic;
-                var rearOn = lc != null && logic != null && lc.RearBogieTrack == logic;
-                var job = !v.Marks || goal.Cars == null || (lc != null && goal.Cars.Contains(lc));
-                var sc = new SpotCar
-                {
-                    At = at,
-                    Near = back,
-                    Far = back + len,
-                    NearBogie = back + (frontFaces ? front : rear),
-                    FarBogie = back + len - (frontFaces ? rear : front),
-                    NearOn = frontFaces ? frontOn : rearOn,
-                    FarOn = frontFaces ? rearOn : frontOn,
-                    Job = job,
-                };
-                v.Cars.Add(sc);
-                if (job)
-                {
-                    farthest = Math.Max(farthest, sc.FarBogie);
-                    nearest = Math.Min(nearest, sc.NearBogie);
-                }
-                back += len;
-                previous = car;
+                if (!sc.Job)
+                    continue;
+                farthest = Math.Max(farthest, sc.FarBogie);
+                nearest = Math.Min(nearest, sc.NearBogie);
             }
             if (v.Reached && !double.IsInfinity(farthest))
             {
@@ -456,6 +488,140 @@ namespace CommsTablet.Status
                     var entryEnd = leg0.RunsForward ? TrackEnd.Start : TrackEnd.End;
                     v.EntryBuffer = network.Graph.Links(goal.Track, entryEnd).Length == 0;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Each car back from the measured end (<see cref="SpotView.SpotFromFirst"/>),
+        /// its bogies on the goal's track or not; with no goal, none is the job's.
+        /// The train's length.
+        /// </summary>
+        private static double PlaceCars(TrainView train, SpotView v, AheadGoal goal, Track logic, bool firstOuterFront, bool lastOuterFront)
+        {
+            var cars = train.Cars;
+            var fromFirst = v.SpotFromFirst;
+            var back = 0.0;
+            TrainCar previous = null;
+            for (var k = 0; k < cars.Count; k++)
+            {
+                var at = fromFirst ? k : cars.Count - 1 - k;
+                var car = cars[at];
+                var frontFaces = previous == null ? (fromFirst ? firstOuterFront : lastOuterFront) : CoupledTo(car.frontCoupler, previous);
+                var len = (double)car.InterCouplerDistance;
+                var (front, rear) = TrainSpans.Overhangs(car);
+                var lc = car.logicCar;
+                var frontOn = lc != null && logic != null && lc.FrontBogieTrack == logic;
+                var rearOn = lc != null && logic != null && lc.RearBogieTrack == logic;
+                var job = goal != null && (!v.Marks || goal.Cars == null || (lc != null && goal.Cars.Contains(lc)));
+                v.Cars.Add(new SpotCar
+                {
+                    At = at,
+                    Near = back,
+                    Far = back + len,
+                    NearBogie = back + (frontFaces ? front : rear),
+                    FarBogie = back + len - (frontFaces ? rear : front),
+                    NearOn = frontFaces ? frontOn : rearOn,
+                    FarOn = frontFaces ? rearOn : frontOn,
+                    Job = job,
+                });
+                back += len;
+                previous = car;
+            }
+            return back;
+        }
+
+        // ---- SWITCHES (#202) ------------------------------------------------------
+
+        /// <summary>How far beyond either end of the train switches are shown.</summary>
+        internal const double SwitchReach = 6 * CarLengths.Meters;
+
+        private static readonly HashSet<int> under = new HashSet<int>();
+        private static readonly HashSet<int> seenJunctions = new HashSet<int>();
+
+        /// <summary>
+        /// The switches the train stands on, and those within reach of its ends:
+        /// along the way out of its first end, and from that end in along the
+        /// train and on past its last, taking at each switch the leg the train
+        /// stands on. Each with its fouling zone (the points to the clearance
+        /// point on that leg) and how the train stands to it.
+        /// </summary>
+        private static void Switches(TrackNetwork network, TrainView train, SpotView v, Func<int, int> selected,
+            TrackPosition firstAt, TrackDirection firstOut, double towardFirst)
+        {
+            var graph = network.Graph;
+            var length = v.TrainLength;
+            under.Clear();
+            foreach (var car in train.Cars)
+            {
+                if (car == null || car.Bogies == null)
+                    continue;
+                foreach (var bogie in car.Bogies)
+                    if (bogie != null && bogie.track != null && network.TryGetTrack(bogie.track, out var t))
+                        under.Add(t);
+            }
+            // Along the train, the leg it stands on; elsewhere, the switch as it lies.
+            Func<int, int> along = j =>
+            {
+                var info = graph.Junction(j);
+                for (var b = 0; b < info.Branches.Length; b++)
+                    if (under.Contains(info.Branches[b].Track))
+                        return b;
+                return selected(j);
+            };
+            var outward = AheadPath.Aligned(graph, firstAt, firstOut, SwitchReach, selected);
+            var inward = AheadPath.Aligned(graph, firstAt, firstOut.Reverse(), length + SwitchReach, along);
+
+            // The way the calls are made: as it moves, standing toward the measured end; in first-end terms.
+            bool towardFirstEnd;
+            if (towardFirst > Standing)
+                towardFirstEnd = true;
+            else if (towardFirst < -Standing)
+                towardFirstEnd = false;
+            else
+                towardFirstEnd = v.SpotFromFirst;
+            v.ClearTowardSpot = towardFirstEnd == v.SpotFromFirst;
+            v.ClearStanding = Math.Abs(towardFirst) <= Standing;
+
+            seenJunctions.Clear();
+            Add(network, v, inward, false, length);
+            Add(network, v, outward, true, length);
+            v.Switches.Sort((a, b) => Math.Abs(a.Points).CompareTo(Math.Abs(b.Points)));
+        }
+
+        /// <summary>Each switch along a path from the first end, forward (out of the train) or back (into it), in the drawing's distances.</summary>
+        private static void Add(TrackNetwork network, SpotView v, AheadPath path, bool forward, double length)
+        {
+            foreach (var sw in path.Switches)
+            {
+                if (!seenJunctions.Add(sw.Junction))
+                    continue;
+                var info = SwitchGeometry.Of(network, sw.Junction);
+                var leg = sw.Branch >= 0 && sw.Branch < info.Fouling.Length ? sw.Branch : 0;
+                var facing = sw.Meeting == SwitchMeeting.Facing;
+                // In first-end terms: out of the train positive, the train on [-length, 0].
+                var (lo, hi) = SwitchClearance.Zone(sw.Distance, facing, info.Fouling[leg], forward);
+                var points = forward ? sw.Distance : -sw.Distance;
+                if (hi < -length - SwitchReach || lo > SwitchReach)
+                    continue;
+                // To the drawing's: back from the measured end.
+                if (!v.SpotFromFirst)
+                {
+                    (lo, hi) = (-length - hi, -length - lo);
+                    points = -length - points;
+                }
+                var game = sw.Junction < network.Junctions.Length ? network.Junctions[sw.Junction] : null;
+                var lined = game != null ? game.selectedBranch : -1;
+                v.Switches.Add(new SpotSwitch
+                {
+                    Junction = sw.Junction,
+                    Points = points,
+                    Lo = lo,
+                    Hi = hi,
+                    Call = v.ClearStanding ? SwitchClearance.CallStanding(lo, hi, length) : SwitchClearance.Call(lo, hi, length, v.ClearTowardSpot),
+                    LinedSide = lined >= 0 && lined < info.Sides.Length ? info.Sides[lined] : null,
+                    LinedForTrain = lined == sw.Branch,
+                    Measured = info.Measured[leg],
+                });
             }
         }
 

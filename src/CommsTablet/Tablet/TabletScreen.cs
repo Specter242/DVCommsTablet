@@ -30,7 +30,7 @@ namespace CommsTablet.Tablet
         /// <summary>The home button's center: halfway between the screen's lower edge and the tablet's.</summary>
         internal static float HomeButtonY => (-TabletItem.Size.y * 0.5f + ScreenRaise - Height * PixelSize * 0.5f) * 0.5f;
         private const float ReferencePixelsPerUnit = 100f;
-        private const int MaxTabs = 4, MaxSections = 3, Columns = 3, Rows = 3, PerPage = Columns * Rows;
+        private const int MaxTabs = 5, MaxSections = 3, Columns = 3, Rows = 3, PerPage = Columns * Rows;
         // Three rows of four: the tablet's own apps and the merged mods' (nine with both) on one page.
         private const int AppColumns = 4, AppRows = 3, AppsPerPage = AppColumns * AppRows, MaxActions = 4;
         /// <summary>The map layer's buttons: AI Engineer's pool of 96.</summary>
@@ -380,6 +380,10 @@ namespace CommsTablet.Tablet
                 SetActive(tabNames[i], on, ref changed);
                 SetButtonActive(tabButtons[i], on);
                 if (!on) continue;
+                var area = TabArea(i, tabPages.Count);
+                Place(tabPlates[i].rectTransform, area, ref changed);
+                Place(tabNames[i].rectTransform, area, ref changed);
+                MoveButton(tabButtons[i], area);
                 var current = tabPages[i] == page;
                 SetSprite(tabPlates[i], PanelSprite(current ? TabletArt.PlateOn : TabletArt.PlateOff), ref changed);
                 SetText(tabNames[i], tabPages[i].Tab, ref changed);
@@ -1102,7 +1106,25 @@ namespace CommsTablet.Tablet
         // ---- Layout (canvas pixels; AI Engineer's sizes: nothing pressable under 16 mm, text 7 mm or more) ----
 
         private static readonly Rect Heading = new Rect(12, 12, 236, 64);
-        private static Rect TabArea(int i) => new Rect(260 + i * 200, 12, 188, 64);
+        private static Rect TabArea(int i) => TabArea(i, 4);
+
+        /// <summary>A tab's plate: four to a bar as always, narrower when an app has five (Tools with ITEMS).</summary>
+        private static Rect TabArea(int i, int count) => count > 4 ? new Rect(260 + i * 164, 12, 156, 64) : new Rect(260 + i * 200, 12, 188, 64);
+
+        /// <summary>Moves a button built at <see cref="AddButton(string, Rect, System.Action)"/> to <paramref name="area"/>.</summary>
+        private static void MoveButton(GameObject button, Rect area)
+        {
+            if (button == null)
+                return;
+            var center = new Vector3((area.center.x - Width * 0.5f) * PixelSize, (Height * 0.5f - area.center.y) * PixelSize + ScreenRaise,
+                ButtonFront + ButtonDepth * 0.5f);
+            var size = new Vector3(area.width * PixelSize, area.height * PixelSize, ButtonDepth);
+            if (button.transform.localPosition != center)
+                button.transform.localPosition = center;
+            var collider = button.GetComponent<BoxCollider>();
+            if (collider != null && collider.size != size)
+                collider.size = size;
+        }
         private static Rect SectionArea(int i) => new Rect(12 + i * 212, 88, 200, 56);
         private static Rect TileArea(int i) => new Rect(12 + i % Columns * 356, 156 + i / Columns * 206, 344, 196);
         private static Rect TilePicture(int i) { var t = TileArea(i); return new Rect(t.x + 16, t.y + 12, t.width - 32, 124); }

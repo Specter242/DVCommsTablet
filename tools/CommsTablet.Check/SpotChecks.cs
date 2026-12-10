@@ -23,6 +23,65 @@ namespace CommsTablet.Check
             Calls();
             FirstCar();
             Spot();
+            Speeds();
+            Switches();
+        }
+
+        /// <summary>#202: a switch's fouling zone, how a train stands to it, and the clearance point from the geometry.</summary>
+        private static void Switches()
+        {
+            bool Near(double a, double b, double tol = 1e-6) => Math.Abs(a - b) <= tol;
+            var z = SwitchClearance.Zone(10, true, 30, true);
+            check(Near(z.Lo, 10) && Near(z.Hi, 40), "met at its points ahead, the zone runs on from them", $"{z}");
+            z = SwitchClearance.Zone(10, false, 30, true);
+            check(Near(z.Lo, -20) && Near(z.Hi, 10), "met from a leg ahead, the zone runs up to them", $"{z}");
+            z = SwitchClearance.Zone(10, true, 30, false);
+            check(Near(z.Lo, -40) && Near(z.Hi, -10), "met at its points the other way, the zone mirrors", $"{z}");
+            z = SwitchClearance.Zone(10, false, 30, false);
+            check(Near(z.Lo, -10) && Near(z.Hi, 20), "met from a leg the other way, the zone mirrors", $"{z}");
+
+            // A 50 m train on [-50, 0].
+            var c = SwitchClearance.Call(10, 40, 50, true);
+            check(c.State == ClearState.Ahead && Near(c.Distance, 10), "a zone ahead is met after the gap", c.ToString());
+            c = SwitchClearance.Call(10, 40, 50, false);
+            check(c.State == ClearState.Clear && Near(c.Distance, 10), "moving away from it, the train is in the clear", c.ToString());
+            c = SwitchClearance.Call(-60, -45, 50, true);
+            check(c.State == ClearState.Fouling && Near(c.Distance, 5), "fouling, its rear end clears it 5 m on", c.ToString());
+            c = SwitchClearance.Call(-60, -45, 50, false);
+            check(c.State == ClearState.Fouling && Near(c.Distance, 60), "fouling, backing the other way clears it 60 m on", c.ToString());
+            c = SwitchClearance.Call(-90, -60, 50, true);
+            check(c.State == ClearState.Clear && Near(c.Distance, 10), "a zone behind the rear end is cleared by 10 m", c.ToString());
+            c = SwitchClearance.Call(-90, -50, 50, true);
+            check(c.State == ClearState.Clear, "the rear end at the clearance point is in the clear", c.ToString());
+            c = SwitchClearance.Call(-90, -49.5, 50, true);
+            check(c.State == ClearState.Fouling, "half a meter short of it is fouling", c.ToString());
+
+            c = SwitchClearance.CallStanding(-60, -45, 50);
+            check(c.State == ClearState.Fouling && Near(c.Distance, 5), "standing and fouling, the shorter way out is called", c.ToString());
+            c = SwitchClearance.CallStanding(-20, -5, 50);
+            check(c.State == ClearState.Fouling && Near(c.Distance, 20), "standing near its other end, that way out", c.ToString());
+            c = SwitchClearance.CallStanding(10, 40, 50);
+            check(c.State == ClearState.Clear && Near(c.Distance, 10), "standing short of a zone ahead is in the clear", c.ToString());
+            c = SwitchClearance.CallStanding(-90, -60, 50);
+            check(c.State == ClearState.Clear && Near(c.Distance, 10), "standing past a zone behind is in the clear", c.ToString());
+
+            // A straight leg and one diverging 1 in 8: 4 m apart at 4 / sin(atan(1/8)) along the straight.
+            var straight = new List<MapPoint> { new MapPoint(0, 0), new MapPoint(80, 0) };
+            var diverging = new List<MapPoint> { new MapPoint(0, 0), new MapPoint(80, 10) };
+            var expect = 4 / Math.Sin(Math.Atan(1.0 / 8));
+            var f = SwitchClearance.FoulingPoint(straight, new[] { (IReadOnlyList<MapPoint>)diverging });
+            check(Near(f, expect, 0.05), "the clearance point is where the legs stand 4 m apart", $"{f:F2} m, wanted {expect:F2}");
+            var parallel = new List<MapPoint> { new MapPoint(0, 3), new MapPoint(80, 3) };
+            f = SwitchClearance.FoulingPoint(straight, new[] { (IReadOnlyList<MapPoint>)parallel });
+            check(double.IsNaN(f), "legs never 4 m apart give none", $"{f}");
+
+            var sides = SwitchClearance.Sides(new MapPoint(0, 0), new MapPoint(1, 0), new[] { new MapPoint(15, 2), new MapPoint(15, -2) });
+            check(sides[0] == "left" && sides[1] == "right", "a leg bending to +z from a stem heading +x is the left", string.Join(",", sides));
+            sides = SwitchClearance.Sides(new MapPoint(0, 0), new MapPoint(0, 1), new[] { new MapPoint(-2, 15), new MapPoint(0, 15), new MapPoint(2, 15) });
+            check(sides[0] == "left" && sides[1] == "straight" && sides[2] == "right", "a three-way's middle is straight", string.Join(",", sides));
+
+            check(SwitchClearance.Words(new ClearCall(ClearState.Fouling, Cars(1.5))) == "1½ cars to clear", "fouling words", SwitchClearance.Words(new ClearCall(ClearState.Fouling, Cars(1.5))));
+            check(SwitchClearance.Words(new ClearCall(ClearState.Clear, 3)) == "in the clear", "clear words");
         }
 
         private static double Cars(double n) => n * CarLengths.Meters;
@@ -96,6 +155,31 @@ namespace CommsTablet.Check
                 "SPOT: facing the switch, the track runs on: the room ends when the nearest bogie leaves it", $"{line.Entry} {line.Exit} {line.Buffer} {line.Room(5)}");
             var away = AheadPath.Aligned(g, new TrackPosition(lead, 260), TrackDirection.Forward, 800, _ => 1);
             check(!SpotLine.Find(away, siding, g.Length, out _), "SPOT: a switch set the other way, the track is not on the path");
+        }
+
+        private static void Speeds()
+        {
+            const double mph = CoupleSpeeds.Mph, none = double.NaN, aar = 2.7;
+            check(Math.Abs(CoupleSpeeds.Coupling * 3.6 - 6.437) < 0.01 && Math.Abs(CoupleSpeeds.Near * 3.6 - 16.09) < 0.01,
+                "SPOT #199: too fast to couple above 4 mph (6.4 km/h), slow down above 10 mph");
+            check(CoupleSpeeds.Warn(3.9 * mph, 1, none) == CoupleWarning.None && CoupleSpeeds.Warn(4.1 * mph, 1, none) == CoupleWarning.TooFast,
+                "SPOT #199: within 1½ cars, 4 mph is the coupling speed (5 km/h no longer warns)", CoupleSpeeds.Warn(5 / 3.6, 1, none).ToString());
+            check(CoupleSpeeds.Warn(5 / 3.6, 1, none) == CoupleWarning.None, "SPOT #199: 5 km/h at half a car is fine");
+            check(CoupleSpeeds.Warn(4.1 * mph, 1.6, none) == CoupleWarning.None && CoupleSpeeds.Warn(9 * mph, 3, none) == CoupleWarning.None,
+                "SPOT #199: past 1½ cars, under 10 mph says nothing");
+            check(CoupleSpeeds.Warn(10.5 * mph, 4.9, none) == CoupleWarning.SlowDown && CoupleSpeeds.Warn(10.5 * mph, 5.1, none) == CoupleWarning.None,
+                "SPOT #199: above 10 mph within five cars, slow down");
+            check(CoupleSpeeds.Warn(2.6, 1, aar) == CoupleWarning.TooFast && CoupleSpeeds.Warn(2.8, 1, aar) == CoupleWarning.WontLatch
+                && CoupleSpeeds.Warn(2.8, 1, none) == CoupleWarning.TooFast,
+                "SPOT #199: above ZCouplers' safe speed within 1½ cars, won't latch; without it, too fast");
+            check(CoupleSpeeds.Warn(2.8, 3, aar) == CoupleWarning.None && CoupleSpeeds.Warn(11 * mph, 1, aar) == CoupleWarning.WontLatch,
+                "SPOT #199: won't latch only near the car, and it outranks slow down");
+            check(CoupleSpeeds.Warn(1.6, 1, 1.5) == CoupleWarning.WontLatch, "SPOT #199: a latch limit under 4 mph (link and pin) still warns");
+            check(CoupleSpeeds.Band(1.7, aar) == SpeedBand.Ok && CoupleSpeeds.Band(2.0, aar) == SpeedBand.Fast && CoupleSpeeds.Band(2.8, aar) == SpeedBand.Over,
+                "SPOT #199: the closing speed green to 4 mph, amber above, red above the latch limit");
+            check(CoupleSpeeds.Band(4.0, none) == SpeedBand.Fast && CoupleSpeeds.Band(4.6, none) == SpeedBand.Over && CoupleSpeeds.Band(1.6, 1.5) == SpeedBand.Over,
+                "SPOT #199: without ZCouplers red above 10 mph; a low latch limit is red above it");
+            check(CoupleSpeeds.Words(CoupleWarning.None) == null && CoupleSpeeds.Words(CoupleWarning.WontLatch) != null, "SPOT #199: each warning has its words");
         }
     }
 }

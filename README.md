@@ -54,6 +54,11 @@ guide). `src/CommsTablet/Guests/` is the host side.
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
 
+**0.1.12**: Train Status has a SERVICE tab for your locomotive's supplies,
+condition and the nearest service; SPOT shows switches and when the train
+is clear of them, and warns of a closed coupler. Tools has an ITEMS tab
+that spawns the game's items (with the cheat setting).
+
 **0.1.11**: Train Status has a SPOT tab for switching: the distance to
 couple in car lengths, and your train's place on the track it's on.
 
