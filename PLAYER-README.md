@@ -37,10 +37,6 @@ the tablet just as you would the radio.
   Change (DV Car Changer's modifications, such as a loco's smokestack or
   pilot: aim at a car, then switch each on or off; one that clashes with
   one already on asks you to press it again to swap).
-- **Switches:** Switch (point at a switch and use the tablet) and Map (the
-  route map and every station's yard maps, with each switch's setting; the
-  locomotives show with the game's Map Blips setting; with the Dispatcher
-  license, press a switch to throw it).
 - **Track Ahead:** the line ahead of your train: its grades, speed limits,
   and switches, with the distance and time to what comes next. It follows
   the switches as set, the job of the car at the end of your train, or a
@@ -64,8 +60,11 @@ the tablet just as you would the radio.
   train on the industry, station, or yard track it's on (or heading into)
   with the room to each end, and on a job's track shows how many of its
   cars are on and when they're lined up.
-- **Map:** the same map as Switches, straight from the home screen.
-- **Tools:** Rerail, Clear, Startup, and Damage, as on the radio.
+- **Map:** the route map and every station's yard maps, with each
+  switch's setting; the locomotives show with the game's Map Blips
+  setting; with the Dispatcher license, press a switch to throw it.
+- **Tools:** Switch (point at a switch and use the tablet to throw it),
+  Rerail, Clear, Startup, and Damage, as on the radio.
 - **Light:** switches the tablet's flashlight on and off.
 - **Settings:** the settings of the author's other mods that are installed
   (Realistic Firing, AI Engineer, Realistic Brakes, Realistic Stack
@@ -106,7 +105,7 @@ switches:
 - the station booklet's yard pages get its switches;
 - Steel Mill gets a page for its hump yard.
 
-The paper books show them, and so does the Switches app's map; with the
+The paper books show them, and so does the Map app; with the
 Dispatcher license, press one to throw it. These maps are for Double
 Tracked Valley. They will be removed if Double Track's author asks, or once
 Double Track draws them itself. With another layout or version of Double

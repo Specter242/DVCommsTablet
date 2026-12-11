@@ -95,6 +95,7 @@ namespace CommsTablet.Check
             TrainStatusChecks.Run(Check, mods);
             SpotChecks.Run(Check);
             ServiceChecks.Run(Check);
+            BoardChecks.Run(Check);
             Optional(mods);
 
             Console.WriteLine($"{passed} checks passed, {Failures.Count} failed");

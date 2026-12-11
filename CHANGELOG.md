@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13 (2026-12-11)
+
+- Removed the Switches app (use Map for the switch map; aim-to-switch moved to the SWITCH tab in Tools).
+
 ## 0.1.12 (2026-12-10)
 
 - **Train Status: SERVICE tab.** Your loco drawn with its fuel, water,

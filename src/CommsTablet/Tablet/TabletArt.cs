@@ -161,6 +161,8 @@ namespace CommsTablet.Tablet
                 case "status": // a car on its wheels over the lines of a list
                     return Join(RoundBox(0.5f, 0.68f, 0.31f, 0.13f, 0.04f), Disc(0.31f, 0.5f, 0.07f), Disc(0.69f, 0.5f, 0.07f),
                         Line(0.2f, 0.32f, 0.8f, 0.32f, 0.08f), Line(0.2f, 0.17f, 0.62f, 0.17f, 0.08f));
+                case "stations": // a station house under its roof, beside the track
+                    return Join(Path(0.09f, 0.2f, 0.58f, 0.5f, 0.82f, 0.8f, 0.58f), RoundBox(0.5f, 0.47f, 0.22f, 0.13f, 0.03f), Line(0.1f, 0.2f, 0.9f, 0.2f, 0.08f));
                 case "light": // a bulb
                     return Join(Disc(0.5f, 0.6f, 0.21f), RoundBox(0.5f, 0.33f, 0.11f, 0.09f, 0.03f), Line(0.42f, 0.2f, 0.58f, 0.2f, 0.07f));
                 case "tools": // a wrench

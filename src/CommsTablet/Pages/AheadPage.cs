@@ -29,14 +29,13 @@ namespace CommsTablet.Pages
 
         internal override void Draw() => TabletAhead.Draw(this);
 
-        /// <summary>Whether the Switches map is there to pick a destination on.</summary>
+        /// <summary>Whether the Map app is there to pick a destination on.</summary>
         internal bool MapReady => Radio.Pages.OfType<MapPage>().Any(p => p.Available);
 
-        /// <summary>Opens the Switches map to pick a destination; its ROUTE brings the player back here.</summary>
+        /// <summary>Opens the Map app to pick a destination; its ROUTE brings the player back here.</summary>
         internal void PickDestination()
         {
-            // The home screen's Map app, so the player learns where the map is.
-            var map = Radio.Pages.OfType<MapPage>().Where(p => p.Available).OrderByDescending(p => p.OwnApp).FirstOrDefault();
+            var map = Radio.Pages.OfType<MapPage>().FirstOrDefault(p => p.Available);
             if (map == null)
                 return;
             TabletMap.PickForAhead();

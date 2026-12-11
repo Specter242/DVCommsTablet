@@ -120,6 +120,7 @@ namespace CommsTablet.Map
             TabletMap.Forget();
             TabletAhead.Forget();
             Status.TabletTrainStatus.Forget();
+            Status.TabletStationBoard.Forget();
         }
     }
 }

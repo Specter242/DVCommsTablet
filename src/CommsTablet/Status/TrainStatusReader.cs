@@ -86,6 +86,7 @@ namespace CommsTablet.Status
             view.Cuts.Clear();
             view.Lead = null;
             jobTo.Clear();
+            MurphyOpsLink.Forget();
             hasView = false;
             readAt = float.NegativeInfinity;
         }
@@ -267,7 +268,8 @@ namespace CommsTablet.Status
                 f.Health = car.CarDamage.EffectiveHealthPercentage;
             if (cargo != CargoType.None && car.CargoDamage != null)
                 f.CargoHealth = car.CargoDamage.HealthPercentage;
-            f.JobId = JobOf(logic)?.ID;
+            // A car with no job of the game's may be on a MurphyOps waybill (#212): its destination's code groups it.
+            f.JobId = JobOf(logic)?.ID ?? MurphyOpsLink.Of(car)?.Code;
 
             var brakes = car.brakeSystem;
             if (brakes == null)
@@ -432,7 +434,10 @@ namespace CommsTablet.Status
             var first = view.Cars[cut.First].logicCar;
             var job = JobOf(first);
             if (job == null)
+            {
+                Waybill(cut);
                 return;
+            }
             cut.Kind = Kind(job.jobType);
             cut.State = State(job.State);
             if (jobTo.TryGetValue(first, out var known) && known.job == job && Time.unscaledTime - known.at < JobSeconds)
@@ -452,6 +457,20 @@ namespace CommsTablet.Status
             jobTo[first] = (job, to, Time.unscaledTime);
             cut.To = to;
         }
+
+        /// <summary>A MurphyOps cut (#212): its first car's waybill; the cut is the cars next to it bound for the same place.</summary>
+        private static void Waybill(Cut cut)
+        {
+            var wb = MurphyOpsLink.Of(view.Cars[cut.First]);
+            if (wb == null || wb.Code != cut.JobId)
+                return;
+            cut.Kind = WaybillKind;
+            cut.State = wb.State;
+            cut.To = "to " + wb.Name;
+        }
+
+        /// <summary>The kind a MurphyOps cut shows, and the color it is drawn in.</summary>
+        internal const string WaybillKind = "Waybill";
 
         internal static string Kind(JobType type)
         {

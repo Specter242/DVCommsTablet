@@ -120,29 +120,31 @@ namespace CommsTablet.Tablet
             var wheels = new RearrangePage(this);
             var change = new ChangePage(this);
             var switches = new SwitchPage(this);
-            var map = new MapPage(this, false);
-            var mapApp = new MapPage(this, true);
+            var map = new MapPage(this);
             var ahead = new AheadPage(this);
             var statusCars = new TrainStatusPage(this, TrainStatusPage.Kind.Cars);
             var statusCuts = new TrainStatusPage(this, TrainStatusPage.Kind.Cuts);
             var statusSpot = new TrainStatusPage(this, TrainStatusPage.Kind.Spot);
             var statusService = new TrainStatusPage(this, TrainStatusPage.Kind.Service);
+            var stationBoard = new StationBoardPage(this, StationBoardPage.Kind.Board);
+            var stationIncoming = new StationBoardPage(this, StationBoardPage.Kind.Incoming);
             var rerail = new RerailPage(this);
             var clear = new ClearPage(this);
             var startup = new StartupPage(this);
             var damage = new DamagePage(this);
             var items = new ItemsPage(this);
-            Pages.AddRange(new TabletPage[] { summon, buy, spawn, cargo, paint, wheels, change, switches, map, mapApp, ahead, statusCars, statusCuts, statusSpot, statusService, rerail, clear, startup, damage, items });
+            Pages.AddRange(new TabletPage[] { summon, buy, spawn, cargo, paint, wheels, change, switches, map, ahead, statusCars, statusCuts, statusSpot, statusService, stationBoard, stationIncoming, rerail, clear, startup, damage, items });
             // The game's own interface glyphs where it has one (a paint roller is drawn in their style).
             Apps.Add(new TabletApp("Vehicles", "UI_TrainLoco", "vehicles", summon, buy, spawn));
             Apps.Add(new TabletApp("Cargo", "UI_Item", "cargo", cargo));
             Apps.Add(new TabletApp("Workshop", null, "workshop", paint, wheels, change));
-            Apps.Add(new TabletApp("Switches", "UI_BookletSchematicMap", "switches", switches, map));
-            Apps.Add(new TabletApp("Map", "UI_Map", "map", mapApp));
+            Apps.Add(new TabletApp("Map", "UI_Map", "map", map));
             Apps.Add(new TabletApp("Track Ahead", null, "ahead", ahead));
             // The player's train at a glance: its weight, length, each car's brakes, and the jobs on its cuts (decision 25).
             Apps.Add(new TabletApp("Train Status", null, "status", statusCars, statusCuts, statusSpot, statusService));
-            Apps.Add(new TabletApp("Tools", "UI_Mods", "tools", rerail, clear, startup, damage, items));
+            // On the Murphy Branch with MurphyOps, each station's tracks and the cars on them (#224); hidden elsewhere.
+            Apps.Add(new TabletApp("Stations", null, "stations", stationBoard, stationIncoming));
+            Apps.Add(new TabletApp("Tools", "UI_Mods", "tools", switches, rerail, clear, startup, damage, items));
             // The radio's flashlight, a tile that switches it, offered where the player's radio has its Light.
             // Not on the mount: the light is the item's, put away there.
             Apps.Add(new TabletApp("Light", "UI_Light", "light", ToggleLight, () => LightOn,

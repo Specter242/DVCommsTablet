@@ -15,7 +15,7 @@ namespace CommsTablet.Books
     /// <summary>
     /// Double Track's switches in the game's two switch books, the route map
     /// (<see cref="RouteMapBook"/>) and the station booklet
-    /// (<see cref="StationBooklet"/>), so the paper books, the Switches app,
+    /// (<see cref="StationBooklet"/>), so the paper books, the Map app,
     /// and AI Engineer's map all show them and throw them by touch.
     ///
     /// These maps are for Double Tracked Valley (Chump_the_Lump's Double

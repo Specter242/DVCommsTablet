@@ -30,7 +30,7 @@ namespace CommsTablet.Tablet
         /// <summary>The home button's center: halfway between the screen's lower edge and the tablet's.</summary>
         internal static float HomeButtonY => (-TabletItem.Size.y * 0.5f + ScreenRaise - Height * PixelSize * 0.5f) * 0.5f;
         private const float ReferencePixelsPerUnit = 100f;
-        private const int MaxTabs = 5, MaxSections = 3, Columns = 3, Rows = 3, PerPage = Columns * Rows;
+        private const int MaxTabs = 6, MaxSections = 3, Columns = 3, Rows = 3, PerPage = Columns * Rows;
         // Three rows of four: the tablet's own apps and the merged mods' (nine with both) on one page.
         private const int AppColumns = 4, AppRows = 3, AppsPerPage = AppColumns * AppRows, MaxActions = 4;
         /// <summary>The map layer's buttons: AI Engineer's pool of 96.</summary>
@@ -1091,6 +1091,22 @@ namespace CommsTablet.Tablet
         /// <summary>Whether the map's button is on now.</summary>
         internal bool MapButtonShown => mapButton != null && mapButton.activeSelf;
 
+        /// <summary>The home screen's first app shown, for the Multiplayer self-tests.</summary>
+        internal int HomeScrollForTest => homeScroll;
+
+        /// <summary>The status strip's texts (a readout's, on one) as the screen shows them, for the self-test.</summary>
+        internal string StatusShownForTest => statusTitle == null ? null
+            : lastReadout ? $"{readTitle.text} | {readContent.text} | {readAction.text}" : $"{statusTitle.text} | {statusContent.text} | {statusAction.text}";
+
+        /// <summary>Refreshes the screen now, seen or not, for the Multiplayer self-tests.</summary>
+        internal void RefreshForTest()
+        {
+            if (canvas == null || radio == null)
+                return;
+            Refresh();
+            ShowStatus();
+        }
+
         /// <summary>Whether a slot's collider lies over the plate it was put on (after presses: a moved cab button snaps back).</summary>
         internal bool HitInPlace(int slot)
         {
@@ -1108,8 +1124,11 @@ namespace CommsTablet.Tablet
         private static readonly Rect Heading = new Rect(12, 12, 236, 64);
         private static Rect TabArea(int i) => TabArea(i, 4);
 
-        /// <summary>A tab's plate: four to a bar as always, narrower when an app has five (Tools with ITEMS).</summary>
-        private static Rect TabArea(int i, int count) => count > 4 ? new Rect(260 + i * 164, 12, 156, 64) : new Rect(260 + i * 200, 12, 188, 64);
+        /// <summary>A tab's plate: four to a bar as always, narrower when an app has five or six (Tools with its cheats).</summary>
+        private static Rect TabArea(int i, int count) =>
+            count > 5 ? new Rect(260 + i * 134, 12, 126, 64)
+            : count > 4 ? new Rect(260 + i * 164, 12, 156, 64)
+            : new Rect(260 + i * 200, 12, 188, 64);
 
         /// <summary>Moves a button built at <see cref="AddButton(string, Rect, System.Action)"/> to <paramref name="area"/>.</summary>
         private static void MoveButton(GameObject button, Rect area)
@@ -1276,7 +1295,7 @@ namespace CommsTablet.Tablet
         private static readonly (string Name, string Art, string Glyph)[] SampleApps =
         {
             ("Vehicles", "UI_TrainLoco", "vehicles"), ("Cargo", "UI_Item", "cargo"), ("Workshop", null, "workshop"),
-            ("Switches", "UI_BookletSchematicMap", "switches"), ("Map", "UI_Map", "map"), ("Track Ahead", null, "ahead"),
+            ("Map", "UI_Map", "map"), ("Track Ahead", null, "ahead"),
             ("Tools", "UI_Mods", "tools"), ("Light", "UI_Light", "light"), ("Settings", null, "settings"),
         };
 

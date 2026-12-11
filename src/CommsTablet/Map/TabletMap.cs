@@ -12,7 +12,7 @@ using static CommsTablet.Tablet.TabletSkin;
 namespace CommsTablet.Map
 {
     /// <summary>
-    /// The Switches app's map (decision 17): the game's station booklet, page
+    /// The Map app's map (decision 17): the game's station booklet, page
     /// by page (the route map, a station's overview, its yards), drawn by the
     /// game's own render (<see cref="BookletRenderer"/>) with each switch's
     /// setting over it. Station tabs down the left, nine at a time; down the

@@ -1,7 +1,7 @@
 # Comms Tablet for Derail Valley
 
 A Unity Mod Manager mod: a held tablet that does the comms radio's work on
-a screen. A home screen of apps (Vehicles, Cargo, Workshop, Switches,
+a screen. A home screen of apps (Vehicles, Cargo, Workshop, Map,
 Tools, Light, Settings) replaces stepping through the radio's lists one
 press at a time: choose on the tablet, with a picture of each vehicle or
 paint, then aim and use the tablet as you would the radio. It mounts on a
@@ -53,6 +53,9 @@ guide). `src/CommsTablet/Guests/` is the host side.
 
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
+
+**0.1.13**: Removed the Switches app (use Map for the switch map;
+aim-to-switch moved to the SWITCH tab in Tools).
 
 **0.1.12**: Train Status has a SERVICE tab for your locomotive's supplies,
 condition and the nearest service; SPOT shows switches and when the train

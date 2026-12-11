@@ -6,7 +6,7 @@ using DV.Utils;
 namespace CommsTablet.Tablet
 {
     /// <summary>
-    /// The game's switch maps (decision 12) as far as the Switches app's map
+    /// The game's switch maps (decision 12) as far as the Map app
     /// (<see cref="Map.TabletMap"/>) needs the game's own rules: whether the
     /// level has them, and throwing a switch as the touch maps do. As there,
     /// a switch is thrown from a map only with the Dispatcher license;

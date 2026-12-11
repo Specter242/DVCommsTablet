@@ -919,6 +919,8 @@ namespace CommsTablet.Status
                     return ShuntLoad;
                 case "Shunting unload":
                     return ShuntUnload;
+                case TrainStatusReader.WaybillKind:
+                    return FreightHaul;
                 default:
                     return Soft;
             }
