@@ -2,6 +2,11 @@
   "Releases": [
     {
       "Id": "CommsTablet",
+      "Version": "0.1.13",
+      "DownloadUrl": "https://github.com/Specter242/DVCommsTablet/releases/download/v0.1.13/CommsTablet-0.1.13.zip"
+    },
+    {
+      "Id": "CommsTablet",
       "Version": "0.1.12",
       "DownloadUrl": "https://github.com/Specter242/DVCommsTablet/releases/download/v0.1.12/CommsTablet-0.1.12.zip"
     },
