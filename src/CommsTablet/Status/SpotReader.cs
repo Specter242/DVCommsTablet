@@ -128,6 +128,7 @@ namespace CommsTablet.Status
         private static readonly List<(int Track, double From, double To)> carSpans = new List<(int, double, double)>();
         private static float readAt = float.NegativeInfinity;
         private static TrainView readFor;
+        private static int readRevision;
 
 #if !PUBLIC_RELEASE
         internal static SpotView ShownForTest => view;
@@ -144,10 +145,11 @@ namespace CommsTablet.Status
 
         internal static SpotView Read(TrainView train)
         {
-            if (Time.unscaledTime - readAt < ReadSeconds && readFor == train)
+            if (Time.unscaledTime - readAt < ReadSeconds && readFor == train && readRevision == train.Revision)
                 return view;
             readAt = Time.unscaledTime;
             readFor = train;
+            readRevision = train.Revision;
             Clear(view);
             try
             {

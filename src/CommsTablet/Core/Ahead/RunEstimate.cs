@@ -36,23 +36,27 @@ namespace CommsTablet.Core.Ahead
             double acceleration = DefaultAcceleration, double braking = DefaultBraking)
         {
             var end = profile.Path.Length;
-            var points = new List<double>();
             var steps = Math.Max(2, (int)Math.Ceiling((end - nose) / Step) + 1);
-            for (var i = 0; i < steps; i++)
-                points.Add(Math.Min(end, nose + i * Step));
-            // Each stop on the way is a point of its own, so the train is at a stand exactly there.
-            var stops = new List<double>();
-            foreach (var stop in profile.Path.Stops)
+            // Only intermediate stops need extra samples. Most paths are already in order.
+            var stops = profile.Path.Stops;
+            var count = steps;
+            for (var i = 0; i < stops.Count; i++)
             {
-                if (stop.Distance > nose && stop.Distance < end)
-                {
-                    points.Add(stop.Distance);
-                    stops.Add(stop.Distance);
-                }
+                if (stops[i].Distance > nose && stops[i].Distance < end)
+                    count++;
             }
-            points.Sort();
-            var d = points.ToArray();
-            var count = d.Length;
+            var d = new double[count];
+            for (var i = 0; i < steps; i++)
+                d[i] = Math.Min(end, nose + i * Step);
+            var next = steps;
+            for (var i = 0; i < stops.Count; i++)
+            {
+                var at = stops[i].Distance;
+                if (at > nose && at < end)
+                    d[next++] = at;
+            }
+            if (count > steps)
+                Array.Sort(d);
             var v = new double[count];
             for (var i = 0; i < count; i++)
             {
@@ -62,8 +66,12 @@ namespace CommsTablet.Core.Ahead
             // The track ending is a stop, as is a route's end; a path that merely reaches its length runs on past it.
             if (profile.Path.End != AheadEnd.Horizon)
                 v[count - 1] = 0;
-            foreach (var stop in stops)
-                v[Array.BinarySearch(d, stop)] = 0;
+            for (var i = 0; i < stops.Count; i++)
+            {
+                var at = stops[i].Distance;
+                if (at > nose && at < end)
+                    v[Array.BinarySearch(d, at)] = 0;
+            }
             for (var i = count - 2; i >= 0; i--)
                 v[i] = Math.Min(v[i], Math.Sqrt(v[i + 1] * v[i + 1] + 2 * braking * (d[i + 1] - d[i])));
             v[0] = Math.Max(0, speedNow);
@@ -172,17 +180,19 @@ namespace CommsTablet.Core.Ahead
         /// <param name="nose">The front of the train, along the path.</param>
         /// <param name="shapes">The tracks, for their yards.</param>
         /// <param name="notable">Which switch to name besides the next one (one set off the main line, say).</param>
-        public static List<AheadWaypoint> Pick(AheadProfile profile, double nose, Func<int, TrackShape> shapes, Func<AheadSwitch, bool> notable)
+        public static List<AheadWaypoint> Pick(AheadProfile profile, double nose, Func<int, TrackShape> shapes, Func<AheadSwitch, bool> notable, AheadPath fullPath = null)
         {
             var found = new List<AheadWaypoint>();
             var path = profile.Path;
 
+            // Switches and stops are known before the distant grade samples arrive.
+            var line = fullPath ?? path;
             var next = -1;
             var marked = -1;
-            for (var i = 0; i < path.Switches.Count; i++)
+            for (var i = 0; i < line.Switches.Count; i++)
             {
-                var s = path.Switches[i];
-                if (s.Distance <= nose || s.Meeting != SwitchMeeting.Facing)
+                var s = line.Switches[i];
+                if (s.Distance < nose || (s.Meeting != SwitchMeeting.Facing && s.Lined))
                     continue;
                 if (next < 0)
                     next = i;
@@ -193,9 +203,9 @@ namespace CommsTablet.Core.Ahead
                 }
             }
             if (next >= 0)
-                found.Add(new AheadWaypoint(WaypointKind.Switch, path.Switches[next].Distance, next));
+                found.Add(new AheadWaypoint(WaypointKind.Switch, line.Switches[next].Distance, next));
             if (marked >= 0 && marked != next)
-                found.Add(new AheadWaypoint(WaypointKind.Switch, path.Switches[marked].Distance, marked));
+                found.Add(new AheadWaypoint(WaypointKind.Switch, line.Switches[marked].Distance, marked));
 
             var now = profile.KmhAt(nose);
             foreach (var run in profile.Limits)
@@ -231,7 +241,7 @@ namespace CommsTablet.Core.Ahead
 
             if (path.End == AheadEnd.DeadEnd)
                 found.Add(new AheadWaypoint(WaypointKind.TrackEnd, path.Length));
-            foreach (var stop in path.Stops)
+            foreach (var stop in line.Stops)
             {
                 if (stop.Kind == AheadStopKind.Reversal && stop.Distance > nose)
                 {
@@ -240,8 +250,8 @@ namespace CommsTablet.Core.Ahead
                 }
             }
             // A route's end is listed even when the part read so far stops short of it.
-            if (path.RouteStart > 0 || path.Stops.Count > 0)
-                found.Add(new AheadWaypoint(WaypointKind.Destination, path.WholeLength));
+            if (line.RouteStart > 0 || line.Stops.Count > 0)
+                found.Add(new AheadWaypoint(WaypointKind.Destination, line.WholeLength));
             found.Sort((a, b) => a.Distance.CompareTo(b.Distance));
             return found;
         }

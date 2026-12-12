@@ -30,6 +30,40 @@ namespace CommsTablet.Status
         internal readonly List<Cut> Cuts = new List<Cut>();
         internal readonly ConsistSummary Summary = new ConsistSummary();
 
+        // Readers keep this view across refreshes. An equal car count can still mean
+        // a different train, a different leading end, or a replacement cut.
+        internal int Revision { get; private set; }
+
+        internal void SetCars(IReadOnlyList<TrainCar> cars, bool fromFirst)
+        {
+            var changed = Cars.Count != cars.Count;
+            for (var p = 0; p < cars.Count; p++)
+            {
+                var car = cars[TrainOrder.IndexAt(cars.Count, fromFirst, p)];
+                if (p == Cars.Count)
+                    Cars.Add(car);
+                else if (!ReferenceEquals(Cars[p], car))
+                {
+                    changed = true;
+                    Cars[p] = car;
+                }
+            }
+            if (Cars.Count > cars.Count)
+                Cars.RemoveRange(cars.Count, Cars.Count - cars.Count);
+            if (changed)
+                Revision++;
+        }
+
+        internal void UpdateReadings(bool guest, int playerAt, string brakeIssue)
+        {
+            if (Guest != guest || PlayerAt != playerAt || BrakeIssue != brakeIssue)
+                Revision++;
+            Guest = guest;
+            PlayerAt = playerAt;
+            BrakeIssue = brakeIssue;
+        }
+
+        internal string BrakeIssue;
         internal TrainWhere Where;
         /// <summary>The player's car in train order (0 is the lead), or -1 when off the train.</summary>
         internal int PlayerAt = -1;
@@ -135,28 +169,27 @@ namespace CommsTablet.Status
             view.Where = where;
             view.Distance = distance;
             view.RealisticBrakes = rb;
-            view.Guest = false;
+            var follows = false;
             view.Equipment = null;
             view.Lead = null;
-            view.PlayerAt = -1;
-            view.Cars.Clear();
+            var playerAt = -1;
+            view.SetCars(set.cars, fromFirst);
             spare.AddRange(view.Facts);
             view.Facts.Clear();
             view.Joints.Clear();
             for (var p = 0; p < count; p++)
             {
-                var c = set.cars[TrainOrder.IndexAt(count, fromFirst, p)];
-                view.Cars.Add(c);
+                var c = view.Cars[p];
                 var facts = Take();
                 // Another game's train (a Multiplayer host's; under DvMp, its driver's): only what it sends.
                 var guest = Session.Follows(c);
-                view.Guest |= guest;
+                follows |= guest;
                 Read(c, facts, rb, guest);
                 view.Facts.Add(facts);
                 if (view.Lead == null && facts.Loco)
                     view.Lead = c;
                 if (c == car && where == TrainWhere.Aboard)
-                    view.PlayerAt = p;
+                    playerAt = p;
                 if (rb && view.Equipment == null && !facts.Loco)
                     view.Equipment = BrakesLink.Equipment(c);
             }
@@ -165,6 +198,7 @@ namespace CommsTablet.Status
             var leadOpen = count > 1 && EndOpen(view.Cars[0], view.Cars[1]);
             var rearOpen = count > 1 && EndOpen(view.Cars[count - 1], view.Cars[count - 2]);
             ConsistMath.Summarize(view.Facts, view.Joints, leadOpen, rearOpen, view.Summary);
+            view.UpdateReadings(follows, playerAt, BrakeRules.Problem(view.Summary, view.Facts));
             ConsistMath.GroupCuts(view.Facts, view.Cuts, spareCuts);
             foreach (var cut in view.Cuts)
                 Describe(cut);

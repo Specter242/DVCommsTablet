@@ -68,10 +68,10 @@ namespace CommsTablet
         }
 
         // ---- Rearranged S282 ---------------------------------------------------
-        private static readonly Type S282Target = AccessTools.TypeByName("RearrangedS282.S282Target");
-        private static readonly Type S282Arrangements = AccessTools.TypeByName("RearrangedS282.WheelArrangement");
-        private static readonly Type S282Sync = AccessTools.TypeByName("RearrangedS282.MultiplayerSync");
-        private static readonly Type S282Rearranger = AccessTools.TypeByName("RearrangedS282.WheelRearranger");
+        private static readonly Type S282Target = ModTypes.Find("RearrangedS282.S282Target");
+        private static readonly Type S282Arrangements = ModTypes.Find("RearrangedS282.WheelArrangement");
+        private static readonly Type S282Sync = ModTypes.Find("RearrangedS282.MultiplayerSync");
+        private static readonly Type S282Rearranger = ModTypes.Find("RearrangedS282.WheelRearranger");
         private static readonly MethodInfo S282CanModify = Method(S282Target, "CanModify", typeof(TrainCar));
         private static readonly FieldInfo S282Names = S282Arrangements != null ? AccessTools.Field(S282Arrangements, "WheelArrangementNames") : null;
         private static readonly MethodInfo S282Runtime = Method(S282Arrangements, "IsRuntimeId", typeof(int));
@@ -82,11 +82,11 @@ namespace CommsTablet
         private const int S282Stock = 10;
 
         // ---- Rearranged S060 ---------------------------------------------------
-        private static readonly Type S060Parts = AccessTools.TypeByName("RearrangedS060.S060Parts");
-        private static readonly Type S060Network = AccessTools.TypeByName("RearrangedS060.S060NetworkSelection");
-        private static readonly Type S060Selection = AccessTools.TypeByName("RearrangedS060.S060Selection");
-        private static readonly Type S060Lifecycle = AccessTools.TypeByName("RearrangedS060.S060Lifecycle");
-        private static readonly Type S060Conversion = AccessTools.TypeByName("RearrangedS060.S060Conversion");
+        private static readonly Type S060Parts = ModTypes.Find("RearrangedS060.S060Parts");
+        private static readonly Type S060Network = ModTypes.Find("RearrangedS060.S060NetworkSelection");
+        private static readonly Type S060Selection = ModTypes.Find("RearrangedS060.S060Selection");
+        private static readonly Type S060Lifecycle = ModTypes.Find("RearrangedS060.S060Lifecycle");
+        private static readonly Type S060Conversion = ModTypes.Find("RearrangedS060.S060Conversion");
         private static readonly MethodInfo S060IsS060 = Method(S060Parts, "IsS060", typeof(TrainCar));
         private static readonly MethodInfo S060Supported = Method(S060Network, "IsSupported", typeof(int));
         private static readonly MethodInfo S060Decode = Method(S060Network, "Decode", typeof(int));

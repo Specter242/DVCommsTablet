@@ -48,6 +48,7 @@ namespace CommsTablet.Check
             Profiles();
             Times();
             SignRuleChecks();
+            SwitchMarks();
             RouteChecks();
             RouteLeadChecks();
             CorrectnessChecks();
@@ -369,6 +370,34 @@ namespace CommsTablet.Check
             check(forward == null, "Track Ahead: with the train running forward, no route is led from its back end", forward?.Legs[0].Leader.ToString());
         }
 
+        private static void SwitchMarks()
+        {
+            void Expect(double[] at, params double[] expected)
+            {
+                var actual = GlyphRow.Spread(at, 40, 60, 14, 993);
+                check(actual.SequenceEqual(expected), $"switch positions [{string.Join(", ", at)}] spread to [{string.Join(", ", expected)}]",
+                    string.Join(", ", actual));
+            }
+            Expect(Array.Empty<double>());
+            Expect(new[] { 100.0, 300, 500 }, 100, 300, 500);
+            Expect(new[] { 365.0, 375, 500 }, 350, 390, 500);
+            Expect(new[] { 365.0, 375, 400 }, 340, 380, 420);
+            Expect(new[] { 14.0, 20 }, 14, 54);
+            Expect(new[] { 985.0, 993 }, 953, 993);
+
+            var shortRow = GlyphRow.Spread(new[] { 80.0, 90, 100, 100 }, 40, 60, 14, 84);
+            check(shortRow.First() >= 20 && shortRow.Last() <= 84,
+                "crowded switches stay before the end of a short track and within the shift limit", string.Join(" ", shortRow));
+            var yard = Enumerable.Range(0, 16).Select(i => 500.0 + i * 4).ToArray();
+            var spread = GlyphRow.Spread(yard, 40, 60, 14, 993);
+            check(spread.Zip(yard, (a, b) => Math.Abs(a - b)).Max() <= 60 && spread.Zip(spread.Skip(1), (a, b) => b - a).Min() >= 10,
+                "dense yards keep switch markers separated and close to their positions", string.Join(" ", spread));
+            var full = Enumerable.Range(0, 27).Select(i => 19.0 + i * 39).ToArray();
+            var row = GlyphRow.Spread(full, 40, 60, 19, 1036);
+            check(row.First() >= 19 && row.Last() <= 1036 && row.SequenceEqual(row.OrderBy(x => x)),
+                "a full row stays inside the chart even when the requested gaps alone exceed its width", row.Last().ToString());
+        }
+
         private static void RouteChecks()
         {
             // Forward through a switch set the other way, to a track entered from its far end.
@@ -392,6 +421,19 @@ namespace CommsTablet.Check
             var sw = path.Switches.Single();
             check(sw.Meeting == SwitchMeeting.Facing && sw.Branch == 0 && !sw.Lined, "Track Ahead: a switch set the other way is flagged", $"{sw.Meeting} branch {sw.Branch}");
             check(AheadPath.Routed(forked, request.EndB, TrackDirection.Forward, 200, route, 0, 205, _ => 0).Switches.Single().Lined, "Track Ahead: and one set for it is not");
+            var limits = new[] { new AheadWaypoint(WaypointKind.LowerLimit, 600, kmh: 60) };
+            var warnings = new RouteSwitches(path);
+            var before = DrivingAdvice.Next(path, 200, warnings, limits, 700);
+            var moving = DrivingAdvice.Next(path, 350, warnings, limits, 550);
+            check(before.Action == DrivingAction.Slow && before.Kmh == 60 && before.Meters == 400 && moving.Meters == 250,
+                "NEXT counts down to the nearest lower limit as the train moves");
+            var past = DrivingAdvice.Next(path, 610, warnings, limits, null);
+            check(past.Action == DrivingAction.SetSwitch && past.Switch.Junction == sw.Junction && past.Meters == 290,
+                "NEXT advances to the switch after passing the limit");
+            check(DrivingAdvice.Next(path, 610, warnings, limits, 290).Action == DrivingAction.StandingCars,
+                "standing cars at the switch take priority over the throw");
+            check(DrivingAdvice.Next(path, 910, warnings, limits, null).Action == DrivingAction.Stop,
+                "a passed switch cannot produce an instruction behind the train");
             var finalLeg = path.Legs.Last();
             check(finalLeg.Track == 3 && Near(finalLeg.From, 1000, 0.01) && Near(finalLeg.To, 795, 0.01), "Track Ahead: the train stops with all of it on the last track", $"{finalLeg.From:F0} to {finalLeg.To:F0}");
             check(path.End == AheadEnd.Destination && path.Stops.Single().Kind == AheadStopKind.Destination && Near(path.Stops[0].Distance, path.Length, 0.01), "Track Ahead: the route ends in a stop");
@@ -443,6 +485,42 @@ namespace CommsTablet.Check
             check(Near(turned.Length - turned.Stops[0].Distance, 15 + 105, 1), "Track Ahead: the distance goes on with the new leading end", (turned.Length - turned.Stops[0].Distance).ToString("F0"));
             check(turned.Switches.Count == 2 && turned.Switches[0].Meeting == SwitchMeeting.Trailing && turned.Switches[1].Meeting == SwitchMeeting.Facing && !turned.Switches[1].Lined,
                 "Track Ahead: the switch passed going out must be thrown to come back", string.Join(",", turned.Switches.Select(s => $"{s.Meeting} {s.Lined}")));
+            var afterTurn = new RouteSwitches(turned);
+            check(afterTurn.Count == 1 && afterTurn.ToSet.Count == 0 && afterTurn.First?.RouteLeg == 1,
+                "a lined outgoing switch counts on the return and cannot be set early");
+            var bothWays = AheadPath.Routed(graph, turning.EndB, TrackDirection.Forward, 100, back, 0, 105, _ => 1);
+            var changes = new RouteSwitches(bothWays);
+            check(changes.Count == 2 && changes.ToSet.Count == 1 && changes.First?.Meeting == SwitchMeeting.TrailingAgainst,
+                "a trailing conflict and a return throw count separately, only the first can be set");
+            var atTurn = AheadPath.Routed(graph, new TrackPosition(stem, 14.5), TrackDirection.Forward, 100, back, 314.5, 105, _ => 0);
+            check(new RouteSwitches(atTurn).ToSet.Count == 0, "half a meter before the reversal never sets the return leg");
+            var outbound = new Router(graph).Find(new RouteRequest
+            {
+                EndA = turning.EndA, EndB = turning.EndB, TrainLength = 100,
+                OutwardA = TrackDirection.Forward, OutwardB = TrackDirection.Backward, Goal = new TrackPosition(stem, 500),
+            });
+            var trailing = AheadPath.Routed(graph, turning.EndB, TrackDirection.Forward, 100, outbound, 0, 105, _ => 1);
+            var plan = new RouteSwitches(trailing);
+            var prefix = trailing.Upto(120);
+            var shortList = AheadWaypoints.Pick(AheadProfile.Build(prefix, t => shapes[t]), 100, t => shapes[t], s => !s.Lined, trailing);
+            check(plan.Count == 1 && plan.ToSet.Count == 1 && plan.First?.Meeting == SwitchMeeting.TrailingAgainst
+                  && prefix.Switches.Count == 0 && shortList.Any(w => w.Kind == WaypointKind.Switch && w.Distance == 300),
+                "the full route supplies the trailing switch warning and action before the chart loads");
+            var traffic = new Dictionary<int, List<(double Low, double High)>>
+            {
+                [left] = new List<(double, double)> { (700, 720), (935, 945), (905, 925) },
+                [right] = new List<(double, double)> { (900, 930) },
+            };
+            check(RouteSpace.FirstCar(turned, 100, traffic) == 105 && RouteSpace.Spare(turned, right, 1000, 100, traffic) == -30,
+                "nearest standing car excludes the train behind the nose and an occupied destination can be too short");
+            traffic.Remove(left);
+            check(RouteSpace.FirstCar(turned, 100, traffic) == 400 && RouteSpace.FirstCar(trailing, 100, traffic) == null,
+                "distance counts the reversal and measures the other branch from its far end");
+            traffic.Clear();
+            check(RouteSpace.Spare(turned, right, 1000, 100, traffic) == 900 && RouteSpace.Spare(prefix, right, 1000, 100, traffic) == null,
+                "empty track spare length and an incomplete path are distinct");
+            check(DrivingAdvice.Next(turned, turned.RouteStart, afterTurn, Array.Empty<AheadWaypoint>(), 400).Action == DrivingAction.Reverse,
+                "NEXT gives the reversal before the return switch and cars beyond it");
             var turnedRun = RunEstimate.Compute(AheadProfile.Build(turned, t => shapes[t]), turned.RouteStart, 100, 5);
             check(turnedRun.SpeedAt(turned.Stops[0].Distance) < 0.5 && turnedRun.SpeedAt(turned.Stops[0].Distance + 60) > 1, "Track Ahead: the run stops to reverse, then goes on", turnedRun.SpeedAt(turned.Stops[0].Distance).ToString("F2"));
 

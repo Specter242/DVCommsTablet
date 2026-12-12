@@ -103,13 +103,17 @@ namespace CommsTablet.Core.Ahead
         /// <summary>Whether it already lies for the path. Only a switch met at its points can send a train the wrong way.</summary>
         public readonly bool Lined;
 
-        public AheadSwitch(int junction, double distance, SwitchMeeting meeting, int branch, bool lined = true)
+        /// <summary>Which leg traverses this switch. Only leg zero may be set now.</summary>
+        public readonly int RouteLeg;
+
+        public AheadSwitch(int junction, double distance, SwitchMeeting meeting, int branch, bool lined = true, int routeLeg = 0)
         {
             Junction = junction;
             Distance = distance;
             Meeting = meeting;
             Branch = branch;
             Lined = lined;
+            RouteLeg = routeLeg;
         }
     }
 
@@ -226,7 +230,7 @@ namespace CommsTablet.Core.Ahead
                         : piece.To;
                     var pieceLength = Math.Abs(to - piece.From);
                     if (i > 0 && begins >= skip)
-                        path.AddRouteSwitch(graph, leg.Pieces[i - 1], piece, taken, selectedBranch);
+                        path.AddRouteSwitch(graph, leg.Pieces[i - 1], piece, taken, selectedBranch, k);
                     if (begins + pieceLength <= skip)
                         continue;
                     var direction = finalPiece && pieceLength > 1e-6
@@ -308,7 +312,7 @@ namespace CommsTablet.Core.Ahead
             Length = leg.End;
         }
 
-        private void AddRouteSwitch(TrackGraph graph, RoutePiece before, RoutePiece next, Dictionary<int, int> taken, Func<int, int> selectedBranch)
+        private void AddRouteSwitch(TrackGraph graph, RoutePiece before, RoutePiece next, Dictionary<int, int> taken, Func<int, int> selectedBranch, int routeLeg)
         {
             var exit = before.Direction.ExitEnd();
             foreach (var link in graph.Links(before.Track, exit))
@@ -320,7 +324,7 @@ namespace CommsTablet.Core.Ahead
                 var lined = lies == link.Branch;
                 var facing = info.StemTrack == before.Track && info.StemEnd == exit;
                 var meeting = facing ? SwitchMeeting.Facing : lined ? SwitchMeeting.Trailing : SwitchMeeting.TrailingAgainst;
-                switches.Add(new AheadSwitch(link.Junction, Length, meeting, link.Branch, lined));
+                switches.Add(new AheadSwitch(link.Junction, Length, meeting, link.Branch, lined, routeLeg));
                 taken[link.Junction] = link.Branch;
                 return;
             }

@@ -23,7 +23,7 @@ namespace CommsTablet
     internal static class ZCouplersLink
     {
         private const string Id = "ZCouplers";
-        private static readonly Type ModMain = AccessTools.TypeByName("DvMod.ZCouplers.Core.Main");
+        private static readonly Type ModMain = ModTypes.Find("DvMod.ZCouplers.Core.Main");
         private static readonly FieldInfo SettingsField = ModMain == null ? null : AccessTools.Field(ModMain, "settings");
         private static readonly Type SettingsType = SettingsField?.FieldType;
         private static readonly MethodInfo SafeSpeed = SettingsType == null ? null : AccessTools.Method(SettingsType, "GetSafeCouplingSpeed", Type.EmptyTypes);

@@ -39,7 +39,12 @@ namespace CommsTablet.Map
         private static RouteSearch search;
         private static ConsistEnd? searchLeader;
         private static float nextSearch;
-        private static bool throughCars;
+        private static Dictionary<int, List<(double Low, double High)>> traffic;
+        private static float trafficAt;
+        private static TrainCar trafficFront, trafficRear;
+        private static int trafficCount;
+        private static TrainCar routedFront, routedRear;
+        private static int routedCount;
         private static bool warned;
         private static bool lastStale = true;
 
@@ -71,8 +76,21 @@ namespace CommsTablet.Map
         /// <summary>Why there is no route to show, or null.</summary>
         internal static string Note { get; private set; }
 
-        /// <summary>Whether the route runs through standing cars, there being no other way.</summary>
-        internal static bool ThroughCars => route != null && throughCars;
+        // A search retains its original immutable snapshot. Refresh the displayed
+        // distances even when the train and every switch have stayed still.
+        internal static Dictionary<int, List<(double Low, double High)>> Traffic(TrackNetwork network, AheadTrain train)
+        {
+            if (traffic == null || Time.unscaledTime - trafficAt >= 2f || trafficCount != train.Cars
+                || trafficFront != train.LocoFrontEnd.Car || trafficRear != train.LocoRearEnd.Car)
+            {
+                traffic = StandingCars(network, train);
+                trafficAt = Time.unscaledTime;
+                trafficFront = train.LocoFrontEnd.Car;
+                trafficRear = train.LocoRearEnd.Car;
+                trafficCount = train.Cars;
+            }
+            return traffic;
+        }
 
         internal static void Forget()
         {
@@ -82,7 +100,8 @@ namespace CommsTablet.Map
             route = null;
             searchLeader = null;
             nextSearch = 0;
-            throughCars = false;
+            traffic = null;
+            trafficFront = trafficRear = routedFront = routedRear = null;
             lastStale = true;
             Note = null;
             Revision++;
@@ -103,14 +122,17 @@ namespace CommsTablet.Map
         /// <summary>The way to the goal from where the train stands, or null with <see cref="Note"/> saying why.</summary>
         internal static AheadPath Follow(TrackNetwork network, AheadTrain train, AheadGoal wanted)
         {
-            if (!wanted.SameAs(goal))
+            if (!wanted.SameAs(goal) || routedFront != train.LocoFrontEnd.Car || routedRear != train.LocoRearEnd.Car
+                || routedCount != train.Cars)
             {
                 CancelSearch();
                 goal = wanted;
                 route = null;
                 searchLeader = null;
                 nextSearch = 0;
-                throughCars = false;
+                routedFront = train.LocoFrontEnd.Car;
+                routedRear = train.LocoRearEnd.Car;
+                routedCount = train.Cars;
                 lastStale = true;
                 Note = "Finding the route to " + wanted.Name;
                 Revision++;
@@ -179,7 +201,6 @@ namespace CommsTablet.Map
             if (done.Route != null)
             {
                 route = done.Route;
-                throughCars = done.ThroughCars;
                 Note = null;
                 Revision++;
                 return;
@@ -210,7 +231,7 @@ namespace CommsTablet.Map
             var lie = new int[junctions.Length];
             for (var i = 0; i < lie.Length; i++)
                 lie[i] = junctions[i].selectedBranch;
-            var standing = StandingCars(network, train);
+            var standing = Traffic(network, train);
             var front = train.LocoFrontEnd;
             var rear = train.LocoRearEnd;
             ConsistEnd? shoving = null;

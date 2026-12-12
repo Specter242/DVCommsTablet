@@ -37,10 +37,10 @@ namespace CommsTablet
 
         private const float LifecycleRetrySeconds = 1f;
 
-        private static readonly Type Lifecycle = AccessTools.TypeByName("Multiplayer.Components.Networking.NetworkLifecycle");
+        private static readonly Type Lifecycle = ModTypes.Find("Multiplayer.Components.Networking.NetworkLifecycle");
         private static readonly PropertyInfo ClientRunning = Lifecycle == null ? null : AccessTools.Property(Lifecycle, "IsClientRunning");
         private static readonly PropertyInfo ServerRunning = Lifecycle == null ? null : AccessTools.Property(Lifecycle, "IsServerRunning");
-        private static readonly Type MultiplayerClient = AccessTools.TypeByName("Multiplayer.Networking.Managers.Client.NetworkClient");
+        private static readonly Type MultiplayerClient = ModTypes.Find("Multiplayer.Networking.Managers.Client.NetworkClient");
         private static readonly MethodInfo ItemChangeHandler = MultiplayerClient == null ? null : AccessTools.Method(MultiplayerClient, "OnCommonItemChangePacket");
         private static UnityEngine.Object lifecycle;
         private static float nextLifecycleCheck;
@@ -109,7 +109,7 @@ namespace CommsTablet
                 if (!looked)
                 {
                     looked = true;
-                    var api = AccessTools.TypeByName("DvMp.Api.DvMpApi");
+                    var api = ModTypes.Find("DvMp.Api.DvMpApi");
                     var host = api == null ? null : AccessTools.PropertyGetter(api, "IsHost");
                     var guest = api == null ? null : AccessTools.PropertyGetter(api, "IsGuest");
                     var simulated = api == null ? null : AccessTools.Method(api, "IsSimulatedHere", new[] { typeof(TrainCar) });

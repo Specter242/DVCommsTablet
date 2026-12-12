@@ -40,7 +40,8 @@ namespace CommsTablet.Pages
         /// <summary>Twice a second, so a car set out or serviced shows soon; the line itself is read once a second.</summary>
         internal override float RefreshSeconds => 0.5f;
 
-        internal override string Status => TabletStationBoard.StatusFor(this);
+        internal string LastStatus = "";
+        internal override string Status => LastStatus;
 
         internal override void Opened() => TabletStationBoard.Opened(this);
 

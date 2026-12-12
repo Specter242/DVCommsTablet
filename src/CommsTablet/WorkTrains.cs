@@ -23,8 +23,8 @@ namespace CommsTablet
     /// </summary>
     internal static class WorkTrains
     {
-        private static readonly Type Handler = AccessTools.TypeByName("CCL.Importer.WorkTrains.WorkTrainPurchaseHandler");
-        private static readonly Type Variant = AccessTools.TypeByName("CCL.Importer.Types.CCL_CarVariant");
+        private static readonly Type Handler = ModTypes.Find("CCL.Importer.WorkTrains.WorkTrainPurchaseHandler");
+        private static readonly Type Variant = ModTypes.Find("CCL.Importer.Types.CCL_CarVariant");
         private static readonly MethodInfo SetAsSummoned = Handler == null || Variant == null ? null
             : AccessTools.Method(Handler, "SetAsSummoned", new[] { Variant });
         private static readonly FieldInfo Unlocked = Handler == null ? null : AccessTools.Field(Handler, "LiveryUnlocked");

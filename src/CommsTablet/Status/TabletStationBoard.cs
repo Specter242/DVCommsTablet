@@ -36,7 +36,6 @@ namespace CommsTablet.Status
         private static string card;
         private static bool picker;
         private static float drawnAt = float.NegativeInfinity;
-        private static string status = "";
         private static readonly StringBuilder words = new StringBuilder(96);
 
         private static Look name30, laneLabel, laneSub, chipText, chipDark, rowText, rowSoft, tagText, tagDark, keyText, valueText, bandText, small22;
@@ -65,8 +64,6 @@ namespace CommsTablet.Status
         internal static Rect NameBoxForTest => NameBox;
 #endif
 
-        internal static string StatusFor(StationBoardPage page) => status;
-
         /// <summary>At unload.</summary>
         internal static void Forget()
         {
@@ -74,7 +71,6 @@ namespace CommsTablet.Status
             card = null;
             picker = false;
             offsets.Clear();
-            status = "";
         }
 
         /// <summary>A tab opened: from another app, the board starts where the player's train stands (else the player).</summary>
@@ -108,7 +104,7 @@ namespace CommsTablet.Status
             var line = LineReader.Read(out var why);
             if (line == null || line.Stations == null || line.Stations.Count == 0)
             {
-                status = why ?? "";
+                page.LastStatus = why ?? "";
                 Label(new Rect(60, 340, 960, 80), why ?? "MurphyOps has no stations here", Centered(SoftText));
                 return;
             }
@@ -155,7 +151,7 @@ namespace CommsTablet.Status
                 Card(open, line, board.Station.Id);
             else if (picker)
                 Picker(line, station);
-            status = StatusLine(page, board, line);
+            page.LastStatus = StatusLine(page, board, line);
         }
 
         /// <summary>The station the board starts at and its name jumps to: the player's train's, else the player's.</summary>

@@ -41,9 +41,24 @@ the tablet just as you would the radio.
   and switches, with the distance and time to what comes next. It follows
   the switches as set, the job of the car at the end of your train, or a
   destination you set with SET DESTINATION (tap a track on the map, then
-  ROUTE; CLEAR drops it). ROUTE throws no switches: Track Ahead shows the
-  ones set against the route in red and counts them, and SET SWITCHES
-  throws them as far as the next reversal (with the Dispatcher license).
+  ROUTE, or CLEAR to drop it). AS SET shows where the switches lead now.
+  Press ROUTE to return to the planned trip.
+  - A diamond means you face the points. A square means you approach
+    from a branch. The arrow shows the current setting looking from the
+    single track toward the branches. An up arrow means straight.
+  - ROUTE leaves switches alone. Red marks show where a change is needed.
+    NEXT shows the nearest action, such as the turn to set, a lower speed
+    limit, or a reversal. The direction in the instruction is the branch
+    you need. It can differ from the arrow.
+  - With the Dispatcher license, SET SWITCHES tries the switches up to the
+    next reversal. A switch you cross twice may need another throw on the
+    return trip. Check the route again after reversing.
+  - On a route, the distance to standing cars updates about every two
+    seconds. It won't warn you of moving trains. For a destination track,
+    the spare length is the distance from its entrance to the first
+    standing car or the far end, less your train's length. Allow extra
+    room to clear switches and stop. Exact map points have no spare
+    length estimate.
 - **Train Status:** your train at a glance: its weight (and how much is
   cargo), length, cars and locos, how many brakes are on and off and which
   hand brakes are wound on, and the brake pipe at the head and the rear.
@@ -60,11 +75,21 @@ the tablet just as you would the radio.
   train on the industry, station, or yard track it's on (or heading into)
   with the room to each end, and on a job's track shows how many of its
   cars are on and when they're lined up.
+  - SERVICE shows supplies, condition, estimated range, and pre-run
+    warnings. Use the arrows to check each engine. The nearest service
+    stop for each supply may need switches thrown to reach it. A dash in
+    a brake reading means the pressure is unknown.
+  - OVERVIEW puts speed, the next restriction and action, destination,
+    brakes, supplies, and service warnings on one screen. Tap the driving
+    or destination cards for Track Ahead, brakes for CARS, or supplies
+    and warnings for SERVICE.
 - **Map:** the route map and every station's yard maps, with each
   switch's setting; the locomotives show with the game's Map Blips
   setting; with the Dispatcher license, press a switch to throw it.
 - **Tools:** Switch (point at a switch and use the tablet to throw it),
-  Rerail, Clear, Startup, and Damage, as on the radio.
+  Rerail, Clear, Startup, and Damage, as on the radio. In ITEMS, choose
+  an item, gadget, or license to drop one in front of you. Job paperwork
+  and some special items are left out.
 - **Light:** switches the tablet's flashlight on and off.
 - **Settings:** the settings of the author's other mods that are installed
   (Realistic Firing, AI Engineer, Realistic Brakes, Realistic Stack
@@ -76,7 +101,7 @@ the tablet just as you would the radio.
   with their versions that know the tablet.
 
 Apps appear only where the radio would offer them: Spawn, Cargo, Startup,
-and Damage need the comms radio's cheat setting, and so does Paint unless
+Damage, and Items need the comms radio's cheat setting, and so does Paint unless
 Skin Manager allows it (its own setting, on by default); Crew is a Career
 thing.
 
@@ -119,7 +144,7 @@ does, and Multiplayer's checks apply to it. Engineers is hidden on
 clients unless AI Engineer allows driving there. Change is hidden on
 clients: Car Changer does not share its changes between players, so only
 the host can change cars, and only the host sees those changes. Startup,
-Damage, and buying work trains are also for the host only. A guest can
+Damage, Items, and buying work trains are also for the host only. A guest can
 use "Give me a comms tablet" when the Multiplayer mod doesn't share items
 between players; when it does, the host gives tablets.
 In a Multiplayer Rewrite (DvMp) session, which shares Car Changer's

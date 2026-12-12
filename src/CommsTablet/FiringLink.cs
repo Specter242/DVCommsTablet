@@ -18,7 +18,7 @@ namespace CommsTablet
     internal static class FiringLink
     {
         private const string Id = "RealisticFiring";
-        private static readonly Type Api = AccessTools.TypeByName("RealisticFiring.Api");
+        private static readonly Type Api = ModTypes.Find("RealisticFiring.Api");
         private static readonly MethodInfo HasMethod = Api == null ? null : AccessTools.Method(Api, "Has", new[] { typeof(TrainCar) });
         private static readonly MethodInfo ReadMethod = Api == null ? null : AccessTools.Method(Api, "Read", new[] { typeof(TrainCar) });
         private static readonly FieldInfo VersionField = Api == null ? null : AccessTools.Field(Api, "Version");

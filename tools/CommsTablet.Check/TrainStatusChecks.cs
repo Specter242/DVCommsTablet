@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CommsTablet.Core.Consist;
+using CommsTablet.Pages;
+using CommsTablet.Status;
 
 namespace CommsTablet.Check
 {
@@ -17,6 +19,7 @@ namespace CommsTablet.Check
             Order();
             Grouping();
             Totals();
+            Changes();
             Brakes();
             Strip();
             Shapes();
@@ -86,6 +89,57 @@ namespace CommsTablet.Check
             check(cuts.Count == 0 && pool.Count == 6, "no cars, no cuts");
         }
 
+        private static void Changes()
+        {
+            var cars = Enumerable.Range(0, 150).Select(i => Car("A" + i, 25, "J" + i / 5)).ToList();
+            cars[149].Pipe = double.NaN;
+            cars[149].Unit = BrakeUnit.InchesHg;
+            var train = new TrainView();
+            var pool = new List<Cut>();
+            void Refresh()
+            {
+                ConsistMath.Summarize(cars, Joined(cars.Count), false, false, train.Summary);
+                ConsistMath.GroupCuts(cars, train.Cuts, pool);
+                train.UpdateReadings(false, 0, BrakeRules.Problem(train.Summary, cars));
+            }
+            Refresh();
+            check(train.Cuts.Count == 30 && train.Summary.Length == 2100 && train.BrakeIssue != null &&
+                train.Summary.RearUnit == BrakeUnit.InchesHg, "150 cars retain a missing reading at the far end");
+            var tail = cars.GetRange(75, 75);
+            cars.RemoveRange(75, 75);
+            Refresh();
+            check(train.Cuts.Count == 15 && train.Summary.Length == 1050 && train.BrakeIssue == null &&
+                train.Summary.RearUnit == BrakeUnit.Bar, "uncoupling clears the departed cut's warning and units");
+            cars.AddRange(tail);
+            Refresh();
+            check(train.Cuts.Count == 30 && train.Summary.MissingPipes == 1 && train.BrakeIssue != null,
+                "recoupling restores the warning exactly once");
+
+            TrainCar Shell() => (TrainCar)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(TrainCar));
+            var set = new[] { Shell(), Shell(), Shell() };
+            train.SetCars(set, true);
+            var revision = train.Revision;
+            train.SetCars(set, true);
+            train.UpdateReadings(false, 0, train.BrakeIssue);
+            check(revision == train.Revision, "stable cars and readings share a cached refresh");
+            set[1] = Shell();
+            train.SetCars(set, true);
+            check(revision != train.Revision && ReferenceEquals(train.Cars[1], set[1]),
+                "replacing a car at the same length invalidates cached readings");
+            revision = train.Revision;
+            train.SetCars(set, false);
+            check(revision != train.Revision && ReferenceEquals(train.Cars[0], set[2]),
+                "changing the leading end invalidates cached readings");
+            revision = train.Revision;
+            train.UpdateReadings(true, 0, train.BrakeIssue);
+            var guest = train.Revision;
+            train.UpdateReadings(false, 0, train.BrakeIssue);
+            check(revision != guest && guest != train.Revision, "local to followed train and back invalidates both reads");
+            revision = train.Revision;
+            train.UpdateReadings(false, 0, null);
+            check(revision != train.Revision, "a resolved brake warning invalidates the service read");
+        }
+
         private static void Totals()
         {
             var cars = new List<CarFacts>
@@ -140,6 +194,30 @@ namespace CommsTablet.Check
             var noHand = Car("9", 50, handbrake: 1);
             noHand.HasHandbrake = false;
             check(!BrakeRules.HandbrakeApplied(noHand), "a car without a hand brake never has one on");
+
+            var missing = Car("?", 1, cylinder: double.NaN, pipe: double.NaN);
+            var known = Car("ok", 1, pipe: 4.5);
+            var pair = new[] { missing, known };
+            ConsistMath.Summarize(pair, Joined(2), false, false, s);
+            check(double.IsNaN(s.HeadPipe) && s.RearPipe == 4.5 && s.Unknown == 1 && BrakeRules.Problem(s, pair).Contains("unknown"),
+                "missing head pressure stays missing and an unknown cylinder prevents an all-clear");
+            missing.Cylinder = 0;
+            Array.Reverse(pair);
+            ConsistMath.Summarize(pair, Joined(2), false, false, s);
+            check(double.IsNaN(s.RearPipe) && s.HeadPipe == 4.5 && BrakeRules.Problem(s, pair).Contains("pipe"),
+                "a missing rear pressure is never substituted by the lead car's");
+            missing.Unit = BrakeUnit.InchesHg;
+            missing.Pipe = 19;
+            ConsistMath.Summarize(pair, Joined(2), false, false, s);
+            check(s.RearPipe == 19 && s.HeadUnit == BrakeUnit.Bar && s.RearUnit == BrakeUnit.InchesHg,
+                "each end keeps its own brake unit");
+
+            var spot = new TrainStatusPage(null, TrainStatusPage.Kind.Spot) { LastStatus = "Closing" };
+            var service = new TrainStatusPage(null, TrainStatusPage.Kind.Service) { LastStatus = "Fuel" };
+            var board = new StationBoardPage(null, StationBoardPage.Kind.Board) { LastStatus = "Set out" };
+            var incoming = new StationBoardPage(null, StationBoardPage.Kind.Incoming) { LastStatus = "Incoming" };
+            check(spot.Status == "Closing" && service.Status == "Fuel" && board.Status == "Set out" && incoming.Status == "Incoming",
+                "mounted and handheld pages keep their own status across refreshes");
 
             // Charge: the reservoir from the pipe.
             check(BrakeRules.Charge(Car("c", 1, pipe: 5.0, reservoir: 4.8)) == ChargeState.Charged, "a reservoir within 0.3 bar of the pipe is charged");

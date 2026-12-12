@@ -20,6 +20,7 @@ namespace CommsTablet.Pages
             Spot,
             /// <summary>Supplies, condition and the pit stop (#200).</summary>
             Service,
+            Overview,
         }
 
         internal readonly Kind Shows;
@@ -32,12 +33,27 @@ namespace CommsTablet.Pages
 
         /// <summary>CARS: the car whose details are shown, one on the page shown; null until the first pass picks one.</summary>
         internal TrainCar Picked;
+        internal TrainCar ServiceEngine;
+
+        // Only pages belonging to this tablet may be opened by its overview.
+        internal void Open(Kind? tab)
+        {
+            foreach (var page in Radio.Pages)
+            {
+                if ((tab.HasValue ? page is TrainStatusPage status && status.Shows == tab.Value : page is AheadPage)
+                    && page.Available)
+                {
+                    Radio.Show(page);
+                    return;
+                }
+            }
+        }
 
         internal TrainStatusPage(TabletRadio radio, Kind shows) : base(radio) => Shows = shows;
 
         internal override string Name => "TRAIN STATUS";
 
-        internal override string Tab => Shows == Kind.Cars ? "CARS" : Shows == Kind.Spot ? "SPOT" : Shows == Kind.Service ? "SERVICE" : "CUTS";
+        internal override string Tab => Shows == Kind.Cars ? "CARS" : Shows == Kind.Spot ? "SPOT" : Shows == Kind.Service ? "SERVICE" : Shows == Kind.Overview ? "OVERVIEW" : "CUTS";
 
         internal override string Label => "Train Status";
 
@@ -51,9 +67,10 @@ namespace CommsTablet.Pages
 
         internal override void Draw() => TabletTrainStatus.Draw(this);
 
- internal override float RefreshSeconds => Shows == Kind.Cuts ? 0f : Shows == Kind.Service ? 0.5f : 0.2f;
+ internal override float RefreshSeconds => Shows == Kind.Cuts ? 0f : Shows == Kind.Service || Shows == Kind.Overview ? 0.5f : 0.2f;
 
-        internal override string Status => TabletTrainStatus.StatusFor(this);
+        internal string LastStatus = "";
+        internal override string Status => LastStatus;
 
         /// <summary>The scroll wheel turns the pages.</summary>
         internal override bool Scrolled(bool forward) => TabletTrainStatus.Turn(this, forward ? 1 : -1);

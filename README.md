@@ -1,11 +1,11 @@
 # Comms Tablet for Derail Valley
 
-A Unity Mod Manager mod: a held tablet that does the comms radio's work on
-a screen. A home screen of apps (Vehicles, Cargo, Workshop, Map,
-Tools, Light, Settings) replaces stepping through the radio's lists one
-press at a time: choose on the tablet, with a picture of each vehicle or
-paint, then aim and use the tablet as you would the radio. It mounts on a
-cab gadget mount. Realistic Firing (1.24.0 and newer) and AI Engineer
+A Unity Mod Manager mod for Derail Valley. Pick vehicles and paints by
+picture, then aim and use the tablet as you would the comms radio. Hold it
+or mount it in the cab to follow a route in Track Ahead and monitor brakes,
+supplies, and service warnings in Train Status.
+
+Realistic Firing (1.24.0 and newer) and AI Engineer
 (0.15.1 and newer) become apps on it (Firing, Engineers) and retire their
 own tablets.
 
@@ -53,6 +53,11 @@ guide). `src/CommsTablet/Guests/` is the host side.
 
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
+
+**0.1.14**: Train Status has an OVERVIEW tab; Track Ahead shows your next
+action, the distance to standing cars and which way each switch is set; the
+home button glows at night; and the tablet no longer freezes at its first
+take-out in career.
 
 **0.1.13**: Removed the Switches app (use Map for the switch map;
 aim-to-switch moved to the SWITCH tab in Tools).

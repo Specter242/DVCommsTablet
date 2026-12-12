@@ -28,20 +28,28 @@ namespace CommsTablet.Tablet
             home.transform.localPosition = new Vector3(0f, TabletScreen.HomeButtonY, -TabletItem.Thickness * 0.5f - 0.0006f);
             home.AddComponent<MeshFilter>().sharedMesh = HomeMesh;
             home.AddComponent<MeshRenderer>().sharedMaterials = new[] { HomeMaterial(ref homeFace, new Color(0.06f, 0.055f, 0.05f), 0f, 0.7f),
-                HomeMaterial(ref homeRing, new Color(0.79f, 0.64f, 0.29f), 0.8f, 0.55f) };
+                HomeMaterial(ref homeRing, new Color(0.79f, 0.64f, 0.29f), 0.8f, 0.55f, RingGlow) };
             return body.transform;
         }
 
         private static Mesh homeMesh;
         private static Material homeFace, homeRing;
 
-        private static Material HomeMaterial(ref Material material, Color color, float metal, float gloss)
+        /// <summary>The home button's rings give a little light of their own, to be found in the dark (#307).</summary>
+        private static readonly Color RingGlow = new Color(0.30f, 0.24f, 0.11f);
+
+        private static Material HomeMaterial(ref Material material, Color color, float metal, float gloss, Color glow = default)
         {
             if (material != null)
                 return material;
             material = new Material(Shader.Find("Standard")) { name = "CommsTablet_HomeButton", color = color };
             material.SetFloat("_Metallic", metal);
             material.SetFloat("_Glossiness", gloss);
+            if (glow.maxColorComponent > 0f)
+            {
+                material.EnableKeyword("_EMISSION");
+                material.SetColor("_EmissionColor", glow);
+            }
             return material;
         }
 

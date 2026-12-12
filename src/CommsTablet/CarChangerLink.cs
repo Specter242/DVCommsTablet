@@ -34,13 +34,13 @@ namespace CommsTablet
             }
         }
 
-        private static readonly Type Manager = AccessTools.TypeByName("CarChanger.Game.ChangeManager");
-        private static readonly Type Applied = AccessTools.TypeByName("CarChanger.Game.Components.AppliedChange");
-        private static readonly Type Config = AccessTools.TypeByName("CarChanger.Common.ModelConfig");
-        private static readonly Type Extensions = AccessTools.TypeByName("CarChanger.Game.Extensions");
+        private static readonly Type Manager = ModTypes.Find("CarChanger.Game.ChangeManager");
+        private static readonly Type Applied = ModTypes.Find("CarChanger.Game.Components.AppliedChange");
+        private static readonly Type Config = ModTypes.Find("CarChanger.Common.ModelConfig");
+        private static readonly Type Extensions = ModTypes.Find("CarChanger.Game.Extensions");
 
         /// <summary>Car Changer's radio mode, which it adds to every comms radio: the page is shown where the player's radio has it.</summary>
-        internal static readonly Type RadioMode = AccessTools.TypeByName("CarChanger.Game.CommsRadioCarChanger");
+        internal static readonly Type RadioMode = ModTypes.Find("CarChanger.Game.CommsRadioCarChanger");
 
         private static readonly FieldInfo LoadedConfigs = Manager == null ? null : AccessTools.Field(Manager, "LoadedConfigs");
         private static readonly MethodInfo AppliedChanges = Extensions == null ? null : AccessTools.Method(Extensions, "GetAppliedChanges", new[] { typeof(TrainCar) });

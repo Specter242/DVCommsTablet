@@ -92,6 +92,8 @@ namespace CommsTablet.Check
             Release();
             BookletChecks.Run(Check);
             TrackAheadChecks.Run(Check);
+            if (Environment.GetEnvironmentVariable("TABLET_BENCHMARK") == "1")
+                Benchmarks.Run();
             TrainStatusChecks.Run(Check, mods);
             SpotChecks.Run(Check);
             ServiceChecks.Run(Check);
@@ -790,6 +792,11 @@ namespace CommsTablet.Check
 
         private static void Optional(List<string> mods)
         {
+            // #325: found by full name as Harmony finds them, a missing one without listing every type.
+            foreach (var name in new[] { "Junction", "DV.CommsRadioController", "Multiplayer.Components.Networking.World.NetworkedItemManager",
+                         "CCL.Importer.Types.CCL_CarVariant", "RealisticFiring.Api", "CarChanger.Game.ChangeManager", "DoubleTrack.AllTracksPatch" })
+                Check(ModTypes.Find(name) == AccessTools.TypeByName(name), $"{name} is found, or not, as Harmony does", ModTypes.Find(name)?.FullName ?? "not here");
+            Check(ModTypes.Find("SkinManagerMod.NoSuchType") == null, "a type of no assembly is not found");
             if (mods.Contains("Multiplayer"))
             {
                 Check(AccessTools.TypeByName("Multiplayer.Components.Networking.World.NetworkedItemManager") is Type manager

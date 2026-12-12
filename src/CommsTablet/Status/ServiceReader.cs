@@ -90,6 +90,7 @@ namespace CommsTablet.Status
         internal string NearWhy;
         /// <summary>Its own warnings, worst first.</summary>
         internal readonly List<ServiceWarning> Warnings = new List<ServiceWarning>();
+        internal readonly List<(string Name, bool Ok)> Checks = new List<(string, bool)>();
         internal ServiceWarning? Worst => ServiceRules.Worst(Warnings);
     }
 
@@ -127,6 +128,7 @@ namespace CommsTablet.Status
         private static readonly FieldInfo LubricationField = AccessTools.Field(typeof(MechanicalLubricator), "lubricationNormalized");
         private static float readAt = float.NegativeInfinity, ranAt = float.NegativeInfinity;
         private static TrainView readFor;
+        private static int readRevision;
         private static bool readFiring;
         private static TrainCar readFocus;
 
@@ -145,6 +147,13 @@ namespace CommsTablet.Status
         {
             readAt = ranAt = float.NegativeInfinity;
             readFor = null;
+            readFocus = null;
+            searchedFor = null;
+            searchedAt = float.NegativeInfinity;
+            ways.Clear();
+            starts.Clear();
+            oilFired.Clear();
+            gone.Clear();
             rates.Clear();
             runs.Clear();
             Clear(view);
@@ -159,13 +168,14 @@ namespace CommsTablet.Status
         {
             if (train == null)
                 return null;
-            if (Time.unscaledTime - readAt < ReadSeconds && readFor == train && readFiring == firing && readFocus == focus)
+            if (Time.unscaledTime - readAt < ReadSeconds && readFor == train && readRevision == train.Revision && readFiring == firing && readFocus == focus)
                 return view;
             readFocus = focus;
             var dt = ranAt > float.NegativeInfinity ? Mathf.Max(0f, Time.time - ranAt) : 0f;
             readAt = Time.unscaledTime;
             ranAt = Time.time;
             readFor = train;
+            readRevision = train.Revision;
             readFiring = firing;
             Clear(view);
             try
@@ -237,13 +247,15 @@ namespace CommsTablet.Status
                 var c = u.Car;
                 u.FrontTowardFirst = u.At == 0 ? firstOuterFront : c.frontCoupler != null && c.frontCoupler.coupledTo != null && c.frontCoupler.coupledTo.train == cars[u.At - 1];
             }
-            if (firing && FiringLink.Present)
-                foreach (var u in v.Units)
-                    if (u.Car == focus || (focus == null && u == v.Units[v.Preferred]))
-                        u.Firing = FiringLink.Read(u.Car);
+            if (firing && FiringLink.Present && v.Units.Count > 0)
+            {
+                // The last selected engine may have just uncoupled.
+                var selected = v.Units.Find(u => u.Car == focus) ?? v.Units[v.Preferred];
+                selected.Firing = FiringLink.Read(selected.Car);
+            }
             if (firing)
                 Nearest(train, v, firstOuterFront);
-            v.Brakes = TabletTrainStatus.BrakeProblem(train);
+            v.Brakes = train.BrakeIssue;
             Warn(v);
             Prune(cars);
         }
@@ -465,8 +477,7 @@ namespace CommsTablet.Status
         private static readonly List<(Core.Tracks.TrackPosition, Core.Tracks.TrackDirection)> starts = new List<(Core.Tracks.TrackPosition, Core.Tracks.TrackDirection)>(2);
         private static float searchedAt = float.NegativeInfinity;
         private static TrainView searchedFor;
-        private static TrainCar searchedFirst;
-        private static int searchedCount;
+        private static int searchedRevision;
 
  private static void Nearest(TrainView train, ServiceView v, bool firstOuterFront)
         {
@@ -482,11 +493,10 @@ namespace CommsTablet.Status
                 return;
             }
             // Searched again every two seconds, or at once for another train (a TrainView can be reused for one).
-            if (searchedFor != train || searchedFirst != train.Cars[0] || searchedCount != train.Cars.Count || Time.unscaledTime - searchedAt > 2f)
+            if (searchedFor != train || searchedRevision != train.Revision || Time.unscaledTime - searchedAt > 2f)
             {
                 searchedFor = train;
-                searchedFirst = train.Cars[0];
-                searchedCount = train.Cars.Count;
+                searchedRevision = train.Revision;
                 searchedAt = Time.unscaledTime;
                 starts.Clear();
                 var cars = train.Cars;
@@ -584,7 +594,7 @@ namespace CommsTablet.Status
 
         // ---- Warnings ------------------------------------------------------------
 
-        private static void Warn(ServiceView v)
+        internal static void Warn(ServiceView v)
         {
             if (v.Brakes != null)
                 v.Warnings.Add(new ServiceWarning(Urgency.Watch, v.Brakes));
@@ -593,14 +603,27 @@ namespace CommsTablet.Status
             {
                 var u = v.Units[k];
                 var w = u.Warnings;
+                // Build the lamps alongside their warnings. A fault can never be lost
+                // because the footer repeated only a subset of the warning rules.
                 foreach (var s in u.Supplies)
-                    Add(w, ServiceRules.Level(s.Kind, s.Normalized, s.SecondsLeft, s.Name));
+                {
+                    var warning = ServiceRules.Level(s.Kind, s.Normalized, s.SecondsLeft, s.Name);
+                    Add(w, warning);
+                    if (s.Kind != Supply.Battery || u.Shape == LocoShape.Electric || warning.HasValue)
+                        u.Checks.Add((s.Name.ToLowerInvariant(), !warning.HasValue));
+                }
+                var before = w.Count;
                 Add(w, ServiceRules.Part("Engine", u.Engine));
                 Add(w, ServiceRules.Part("Wheels", u.Wheels));
                 Add(w, ServiceRules.Part("Electrics", u.Electrics));
                 Add(w, ServiceRules.Part("Body", u.Body));
+                u.Checks.Add(("parts", before == w.Count));
+                before = w.Count;
                 Add(w, ServiceRules.Oiling("Lubricator", u.Lubricator));
                 Add(w, ServiceRules.Oiling("Oiling points", u.OilingPoints));
+                if (!double.IsNaN(u.Lubricator) || !double.IsNaN(u.OilingPoints))
+                    u.Checks.Add(("oiling", before == w.Count));
+                before = w.Count;
                 if (u.BoilerBroken)
                     w.Add(new ServiceWarning(Urgency.Act, "The boiler is broken"));
                 else if (u.CrownSheet >= ServiceRules.CrownHot)
@@ -623,6 +646,9 @@ namespace CommsTablet.Status
                     if (FiringLink.Flag(FiringLink.Section(u.Firing, "grate"), "ashpanFull"))
                         w.Add(new ServiceWarning(Urgency.Watch, "The ash pan is full"));
                 }
+                if (before != w.Count)
+                    u.Checks.Add(("alerts", false));
+                u.Checks.Add(("brakes", v.Brakes == null));
                 // The acted-on first.
                 w.Sort((a, b) => b.Urgency.CompareTo(a.Urgency));
                 var who = k == v.Preferred ? "" : u.Id + ": ";

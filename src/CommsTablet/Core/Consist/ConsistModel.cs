@@ -122,9 +122,10 @@ namespace CommsTablet.Core.Consist
         /// <summary>Cars whose reservoir is still charging, or that have no air to charge from.</summary>
         public int Charging, NoAir;
 
-        /// <summary>The brake pipe at the lead car with a reading, and at the rear one; NaN for none.</summary>
+        /// <summary>The actual endpoint readings. A missing reading stays unknown even if the next car has one.</summary>
         public double HeadPipe = double.NaN, RearPipe = double.NaN;
-        public BrakeUnit Unit;
+        public BrakeUnit HeadUnit, RearUnit;
+        public int MissingPipes;
 
         /// <summary>The first joint from the lead where the air stops: between car <see cref="AirStopsAfter"/> and the next (train order); -1 for none.</summary>
         public int AirStopsAfter = -1;
@@ -138,7 +139,8 @@ namespace CommsTablet.Core.Consist
             Cars = Locos = Released = Applied = Handbrakes = CutOut = Unknown = Charging = NoAir = 0;
             Mass = CargoMass = Length = 0;
             HeadPipe = RearPipe = double.NaN;
-            Unit = BrakeUnit.Bar;
+            HeadUnit = RearUnit = BrakeUnit.Bar;
+            MissingPipes = 0;
             AirStopsAfter = -1;
             AirStop = AirStop.None;
             LeadCockOpen = RearCockOpen = false;
@@ -176,6 +178,53 @@ namespace CommsTablet.Core.Consist
         /// </summary>
         public static double CopiedCylinder(double api, bool hasCompressor, bool ownValve, double stockAbsolute) =>
             double.IsNaN(api) && !hasCompressor && !ownValve ? stockAbsolute - 1.0 : api;
+
+        public static string Problem(ConsistSummary s, IReadOnlyList<CarFacts> cars)
+        {
+            if (s.AirStopsAfter >= 0)
+            {
+                var between = $"between cars {s.AirStopsAfter + 1} and {s.AirStopsAfter + 2}";
+                switch (s.AirStop)
+                {
+                    case AirStop.HosesApart:
+                        return $"The air stops {between}: their hoses are not joined";
+                    case AirStop.CockClosed:
+                        return $"The air stops {between}: an angle cock is closed";
+                    default:
+                        return $"The air stops {between}: they are not coupled";
+                }
+            }
+            if (s.LeadCockOpen || s.RearCockOpen)
+                return $"The {(s.LeadCockOpen ? "lead" : "rear")} end's angle cock is open: the brake pipe vents";
+            if (s.Handbrakes > 0)
+            {
+                var words = new System.Text.StringBuilder();
+                var listed = 0;
+                for (var i = 0; i < cars.Count && listed < 4; i++)
+                {
+                    if (!BrakeRules.HandbrakeApplied(cars[i]))
+                        continue;
+                    words.Append(listed == 0 ? "" : ", ").Append(i + 1);
+                    listed++;
+                }
+                if (s.Handbrakes > listed)
+                    words.Append(", …");
+                return $"{Count(s.Handbrakes, "hand brake", "hand brakes")} on: car{(s.Handbrakes == 1 ? "" : "s")} {words}";
+            }
+            if (s.NoAir > 0)
+                return $"{Count(s.NoAir, "car has", "cars have")} no brake pipe pressure or vacuum";
+            if (s.Unknown > 0)
+                return $"{Count(s.Unknown, "brake reading", "brake readings")} unknown";
+            if (s.MissingPipes > 0)
+                return $"{Count(s.MissingPipes, "pipe reading", "pipe readings")} unknown";
+            if (s.CutOut > 0)
+                return $"{Count(s.CutOut, "brake", "brakes")} cut out";
+            if (s.Charging > 0)
+                return $"{Count(s.Charging, "car is", "cars are")} still charging";
+            return null;
+        }
+
+        private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 
         public static bool HandbrakeApplied(CarFacts car) => car.HasHandbrake && car.Handbrake >= HandbrakeOn;
 
@@ -280,7 +329,14 @@ namespace CommsTablet.Core.Consist
         {
             into.Clear();
             into.Cars = cars.Count;
-            var unitSet = false;
+            if (cars.Count > 0)
+            {
+                var rear = cars[cars.Count - 1];
+                into.HeadPipe = cars[0].Pipe;
+                into.HeadUnit = cars[0].Unit;
+                into.RearPipe = rear.Pipe;
+                into.RearUnit = rear.Unit;
+            }
             for (var i = 0; i < cars.Count; i++)
             {
                 var car = cars[i];
@@ -289,17 +345,8 @@ namespace CommsTablet.Core.Consist
                 into.Mass += car.Mass;
                 into.CargoMass += car.CargoMass;
                 into.Length += car.Length;
-                if (!double.IsNaN(car.Pipe))
-                {
-                    if (double.IsNaN(into.HeadPipe))
-                        into.HeadPipe = car.Pipe;
-                    into.RearPipe = car.Pipe;
-                    if (!unitSet)
-                    {
-                        into.Unit = car.Unit;
-                        unitSet = true;
-                    }
-                }
+                if (double.IsNaN(car.Pipe))
+                    into.MissingPipes++;
                 var hand = BrakeRules.HandbrakeApplied(car);
                 if (hand)
                     into.Handbrakes++;

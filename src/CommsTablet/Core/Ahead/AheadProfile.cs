@@ -240,12 +240,15 @@ namespace CommsTablet.Core.Ahead
 
         private readonly Func<int, TrackShape> shapes;
         private readonly List<GradeRun> grades = new List<GradeRun>();
+        // The ETA reads this once per ten meters. Reuse the delegate for the whole profile.
+        private readonly Func<int, double> limitStart;
         private readonly List<LimitRun> limits = new List<LimitRun>();
 
         private AheadProfile(AheadPath path, Func<int, TrackShape> shapes)
         {
             Path = path;
             this.shapes = shapes;
+            limitStart = n => limits[n].From;
         }
 
         public AheadPath Path { get; }
@@ -286,14 +289,14 @@ namespace CommsTablet.Core.Ahead
         /// <summary>The limit at a distance, in km/h; 0 where there is no track.</summary>
         public int KmhAt(double distance)
         {
-            var i = Find(limits.Count, n => limits[n].From, distance);
+            var i = Find(limits.Count, limitStart, distance);
             return i < 0 ? 0 : limits[i].Kmh;
         }
 
         /// <summary>The lowest limit anywhere between two distances, in km/h.</summary>
         public int LowestKmh(double from, double to)
         {
-            var i = Math.Max(0, Find(limits.Count, n => limits[n].From, from));
+            var i = Math.Max(0, Find(limits.Count, limitStart, from));
             var lowest = int.MaxValue;
             for (; i < limits.Count && limits[i].From <= to; i++)
                 lowest = Math.Min(lowest, limits[i].Kmh);

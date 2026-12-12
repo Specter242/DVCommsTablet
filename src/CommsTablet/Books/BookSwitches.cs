@@ -22,7 +22,7 @@ namespace CommsTablet.Books
 
         private static System.Reflection.FieldInfo AddedField()
         {
-            var type = AccessTools.TypeByName("DoubleTrack.AllTracksPatch");
+            var type = ModTypes.Find("DoubleTrack.AllTracksPatch");
             return type == null ? null : AccessTools.Field(type, "AddedJunctions");
         }
 

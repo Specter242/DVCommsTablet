@@ -13,12 +13,12 @@ namespace CommsTablet
 {
  internal static class SkinManagerLink
     {
-        private static readonly Type Provider = AccessTools.TypeByName("SkinManagerMod.SkinProvider");
-        private static readonly Type Manager = AccessTools.TypeByName("SkinManagerMod.SkinManager");
-        private static readonly Type Theme = AccessTools.TypeByName("SkinManagerMod.CustomPaintTheme");
-        private static readonly Type Area = AccessTools.TypeByName("SkinManagerMod.PaintArea");
-        private static readonly Type ModMain = AccessTools.TypeByName("SkinManagerMod.Main");
-        internal static readonly Type Switcher = AccessTools.TypeByName("SkinManagerMod.CommsRadioSkinSwitcher");
+        private static readonly Type Provider = ModTypes.Find("SkinManagerMod.SkinProvider");
+        private static readonly Type Manager = ModTypes.Find("SkinManagerMod.SkinManager");
+        private static readonly Type Theme = ModTypes.Find("SkinManagerMod.CustomPaintTheme");
+        private static readonly Type Area = ModTypes.Find("SkinManagerMod.PaintArea");
+        private static readonly Type ModMain = ModTypes.Find("SkinManagerMod.Main");
+        internal static readonly Type Switcher = ModTypes.Find("SkinManagerMod.CommsRadioSkinSwitcher");
 
         private static readonly MethodInfo SkinsForType = Method(Provider, "GetSkinsForType", typeof(TrainCarLivery), typeof(bool), typeof(bool));
         private static readonly MethodInfo ApplySkinMethod = Area == null ? null : Method(Manager, "ApplySkin", typeof(TrainCar), Theme, Area);

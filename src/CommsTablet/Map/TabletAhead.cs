@@ -84,6 +84,22 @@ namespace CommsTablet.Map
             public TrackNetwork Network;
             public AheadTrain Train;
             public AheadProfile Profile;
+            public AheadPath FullPath;
+            public RouteSwitches Switches;
+            public double? Obstruction, Spare;
+            private Dictionary<int, List<(double Low, double High)>> traffic;
+
+            internal void UpdateTraffic()
+            {
+                if (!Routed)
+                    return;
+                var next = AheadRoute.Traffic(Network, Train);
+                if (ReferenceEquals(traffic, next))
+                    return;
+                traffic = next;
+                Obstruction = RouteSpace.FirstCar(FullPath, FullPath.RouteStart, traffic);
+                Spare = Goal.Offset.HasValue ? null : RouteSpace.Spare(FullPath, Goal.Track, Network.Graph.Length(Goal.Track), Train.Length, traffic);
+            }
             public RunEstimate Run;
             public double Nose;
             public List<AheadWaypoint> Waypoints;
@@ -110,6 +126,8 @@ namespace CommsTablet.Map
             cachedSwitches.Clear();
             Status = "";
             showAligned = false;
+            notice = null;
+            noticeUntil = 0;
             yardNames.Clear();
             AheadTrain.Forget();
             AheadRoute.Forget();
@@ -136,7 +154,7 @@ namespace CommsTablet.Map
             return true;
         }
 
-        private static View Read()
+        internal static View Read()
         {
             var network = MapWorld.Network;
             if (network == null)
@@ -194,7 +212,10 @@ namespace CommsTablet.Map
             var routeNeeded = goal != null && !showAligned;
             var routeReady = !routeNeeded || (view != null && view.Routed && cachedPathComplete && AheadRoute.Stable);
             if (hasCachedView && view != null && routeReady && key.Equals(cachedKey) && SwitchesMatch(junctions))
+            {
+                view.UpdateTraffic();
                 return view;
+            }
 
             var horizon = train.Length + LongestView + Beyond;
             var route = routeNeeded ? AheadRoute.Follow(network, train, goal) : null;
@@ -232,14 +253,17 @@ namespace CommsTablet.Map
                 Network = network,
                 Train = train,
                 Profile = profile,
+                FullPath = route ?? path,
+                Switches = routed ? new RouteSwitches(route) : null,
                 Nose = clampedNose,
                 Run = RunEstimate.Compute(profile, clampedNose, train.Length, speed),
                 Goal = goal,
                 Routed = routed,
             };
-            result.Waypoints = AheadWaypoints.Pick(profile, result.Nose, t => shapes[t], s => Flagged(result, s));
+            result.UpdateTraffic();
+            result.Waypoints = AheadWaypoints.Pick(profile, nose, t => shapes[t], s => Flagged(result, s), result.FullPath);
             cachedSwitches.Clear();
-            var switches = path.Switches;
+            var switches = result.FullPath.Switches;
             for (var i = 0; i < switches.Count; i++)
             {
                 var j = switches[i].Junction;
@@ -289,7 +313,7 @@ namespace CommsTablet.Map
             return name;
         }
 
-        private static string Km(double meters) => meters < 950 ? $"{Math.Round(meters / 10) * 10:F0} m" : $"{meters / 1000:F1} km";
+        internal static string Km(double meters) => meters < 50 ? $"{Math.Max(0, meters):F0} m" : meters < 950 ? $"{Math.Round(meters / 10) * 10:F0} m" : $"{meters / 1000:F1} km";
 
         private static string Clock(double seconds)
         {
@@ -319,10 +343,11 @@ namespace CommsTablet.Map
             var back = span * 0.044;
             var start = view.Nose - back;
             var total = span + back;
-            Paint(view, start, total);
+            var marks = SwitchMarks(view, start, total);
+            Paint(view, start, total, marks);
             Box(new Rect(ChartX - 2, ChartY - 2, ChartW + 4, ProfileBottom + 4), Look_Well);
             Picture(new Rect(ChartX, ChartY, ChartW, ChartH), texture, textureVersion);
-            ChartWords(view, start, total, span);
+            ChartWords(view, start, total, span, marks);
             Rows(view);
             Status = notice != null && Time.unscaledTime < noticeUntil ? notice : StatusLine(view);
         }
@@ -332,7 +357,7 @@ namespace CommsTablet.Map
  private static void DestinationRow(AheadPage owner, View v)
         {
             var destination = AheadRoute.Destination;
-            var toSet = v != null && v.Routed && !showAligned ? SwitchesToSet(v).Count : 0;
+            var toSet = v != null && v.Routed && !showAligned ? v.Switches.ToSet.Count : 0;
 #if !PUBLIC_RELEASE
             setSwitchesDrawn = Rect.zero;
 #endif
@@ -368,28 +393,7 @@ namespace CommsTablet.Map
         }
 
         /// <summary>
-        /// The route's switches set against it from the train's leading end to
-        /// its next reversal (or its end), each junction once: past a reversal
-        /// the train comes back over its own route, which may need a switch the
-        /// other way. Nearest first.
-        /// </summary>
-        private static List<AheadSwitch> SwitchesToSet(View v)
-        {
-            var path = v.Profile.Path;
-            var until = double.MaxValue;
-            foreach (var stop in path.Stops)
-                if (stop.Kind == AheadStopKind.Reversal && stop.Distance > v.Nose + 1 && stop.Distance < until)
-                    until = stop.Distance;
-            var seen = new HashSet<int>();
-            var list = new List<AheadSwitch>();
-            foreach (var s in path.Switches)
-                if (s.Distance >= v.Nose && s.Distance <= until && seen.Add(s.Junction) && !s.Lined)
-                    list.Add(s);
-            return list;
-        }
-
-        /// <summary>
-        /// Throws each switch <see cref="SwitchesToSet"/> lists to the route's
+        /// Throws each switch on this leg to the route's
         /// branch, as the Switches map throws one (the game's own check refuses a
         /// switch a car stands on), with the Dispatcher license; what happened.
         /// </summary>
@@ -397,7 +401,7 @@ namespace CommsTablet.Map
         {
             if (!TabletMaps.CanSwitch)
                 return "Setting switches from the tablet takes the Dispatcher license";
-            var list = SwitchesToSet(v);
+            var list = v.Switches.ToSet;
             int set = 0, refused = 0;
             string first = null;
             foreach (var s in list)
@@ -419,23 +423,12 @@ namespace CommsTablet.Map
                 }
                 set++;
             }
-            var more = CountAgainst(v) - list.Count;
+            var more = v.Switches.Count - list.Count;
             var text = set == 0 && refused == 0 ? "Every switch to the next stop is already set for the route"
                 : set == 0 ? $"{Count(refused, "switch", "switches")} could not be thrown now (the first, {first})"
                 : refused == 0 ? $"Set {Count(set, "switch", "switches")} for the route"
                 : $"Set {Count(set, "switch", "switches")}; {refused} could not be thrown now (the first, {first})";
             return more > 0 ? $"{text}. More past the reversal" : text;
-        }
-
-        /// <summary>The route's switches set against it from the train on, each junction once.</summary>
-        private static int CountAgainst(View v)
-        {
-            var seen = new HashSet<int>();
-            var count = 0;
-            foreach (var s in v.Profile.Path.Switches)
-                if (s.Distance >= v.Nose && seen.Add(s.Junction) && !s.Lined)
-                    count++;
-            return count;
         }
 
         private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
@@ -516,15 +509,16 @@ namespace CommsTablet.Map
             var path = v.Profile.Path;
             if (v.Routed)
             {
-                foreach (var w in v.Waypoints)
+                if (v.Switches.First is AheadSwitch first)
                 {
-                    if (w.Kind == WaypointKind.Switch && !path.Switches[w.SwitchIndex].Lined)
-                        return $"{Count(CountAgainst(v), "switch", "switches")} set against the route, the first {SwitchName(v.Network, path.Switches[w.SwitchIndex])} in {Km(w.Distance - v.Nose)}";
+                    var when = first.RouteLeg > 0 ? " after reversal" : "";
+                    var count = v.Switches.Count > v.Switches.ToSet.Count && v.Switches.ToSet.Count > 0
+                        ? $"{v.Switches.ToSet.Count} now, {v.Switches.Count - v.Switches.ToSet.Count} later"
+                        : Count(v.Switches.Count, "switch", "switches");
+                    return $"{count} set against the route, first {SwitchName(v.Network, first)}{when} in {Km(first.Distance - v.FullPath.RouteStart)}";
                 }
                 var whose = v.Goal.JobId != null ? $"Job {v.Goal.JobId} to " : "To ";
-                return AheadRoute.ThroughCars
-                    ? $"{whose}{v.Goal.Name}: the only way runs through standing cars"
-                    : $"{whose}{v.Goal.Name}, every switch ahead set for it";
+                return $"{whose}{v.Goal.Name}, every switch ahead set for it";
             }
             if (v.Goal != null && !showAligned && AheadRoute.Note != null)
                 return AheadRoute.Note;
@@ -538,35 +532,85 @@ namespace CommsTablet.Map
                 : "Following the switches as they are set";
         }
 
+        private static DrivingAdvice Advice(View v) => DrivingAdvice.Next(v.FullPath,
+            v.Routed ? v.FullPath.RouteStart : v.Nose, v.Switches, v.Waypoints, v.Obstruction);
+
+        internal static string NextAction(View v) => Describe(v, Advice(v));
+
+        private static string Describe(View v, DrivingAdvice next)
+        {
+            string action;
+            switch (next.Action)
+            {
+                case DrivingAction.Reverse: action = "Reverse"; break;
+                case DrivingAction.Stop: action = "Stop at " + v.Goal.Name; break;
+                case DrivingAction.TrackEnd: action = "End of track"; break;
+                case DrivingAction.Slow: action = $"Slow to {next.Kmh} km/h"; break;
+                case DrivingAction.StandingCars: action = "Standing cars"; break;
+                case DrivingAction.SetSwitch:
+                    var side = Side(v, next.Switch.Junction, next.Switch.Branch);
+                    action = "Set " + SwitchName(v.Network, next.Switch) + (side == null ? "" : " " + side);
+                    break;
+                default:
+                    return !v.Routed && v.Goal != null && !showAligned
+                        ? AheadRoute.Note ?? "Finding route" : "Follow the line";
+            }
+            return action + " in " + Km(next.Meters);
+        }
+
+        internal static string Arrival(View v)
+        {
+            if (!v.Spare.HasValue)
+                return v.Goal.Why;
+            var spare = v.Spare.Value;
+            return spare < 0 ? $"Short by {Math.Ceiling(-spare):F0} m" : $"{Math.Floor(spare):F0} m spare";
+        }
+
         // ---- The list ------------------------------------------------------
 
         private const int RowCount = 4;
 
         private static List<AheadWaypoint> RowsFor(View v) => AheadWaypoints.Shortlist(v.Waypoints, RowCount, w =>
             w.Kind == WaypointKind.Destination || w.Kind == WaypointKind.Reversal
-            || (v.Routed && w.Kind == WaypointKind.Switch && !v.Profile.Path.Switches[w.SwitchIndex].Lined));
+            || (v.Routed && w.Kind == WaypointKind.Switch && !v.FullPath.Switches[w.SwitchIndex].Lined));
 
         private static void Rows(View v)
         {
             var path = v.Profile.Path;
+            var nose = v.Routed ? v.FullPath.RouteStart : v.Nose;
             var shown = RowsFor(v);
             var count = shown.Count;
+            Box(new Rect(16, 580, 1048, 48), TabletSkin.Well);
+            Label(new Rect(28, 580, 82, 48), "NEXT", Heading22);
+            var advice = Advice(v);
+            Label(new Rect(112, 580, 548, 48), Describe(v, advice), RowBold);
+            if (v.Obstruction.HasValue)
+            {
+                var cars = "Standing cars in " + Km(v.Obstruction.Value);
+                if (advice.Action != DrivingAction.StandingCars)
+                    Label(new Rect(664, 580, 388, 48), Tint(cars, Against), RowRight);
+                else
+                    Lamp(1010, 594, 20, Against);
+            }
             for (var i = 0; i < count; i++)
             {
                 var w = shown[i];
-                var y = 582 + i * 66;
+                var y = 632 + i * 53;
                 Color lamp;
                 string mark, title, note;
                 switch (w.Kind)
                 {
                     case WaypointKind.Switch:
-                        var s = path.Switches[w.SwitchIndex];
+                        var s = v.FullPath.Switches[w.SwitchIndex];
                         title = SwitchName(v.Network, s);
                         if (v.Routed)
                         {
                             lamp = s.Lined ? (Color)Through : Against;
                             mark = s.Lined ? "Y" : "!";
-                            note = s.Lined ? "Set for this route" : "Set against this route";
+                            var side = Side(v, s.Junction, s.Branch);
+                            note = s.Lined ? "Set for route" : s.RouteLeg == 0 ? "Set against route" : "After reversal";
+                            if (side != null)
+                                note += " · " + side;
                             break;
                         }
                         var off = Diverging(v.Network, s);
@@ -584,7 +628,7 @@ namespace CommsTablet.Map
                         lamp = Brass2;
                         mark = "■";
                         title = v.Goal.Name;
-                        note = v.Goal.Why;
+                        note = Arrival(v);
                         break;
                     case WaypointKind.LowerLimit:
                         lamp = (Color)BrassEdge;
@@ -611,19 +655,23 @@ namespace CommsTablet.Map
                         note = "Stop here";
                         break;
                 }
-                Box(new Rect(16, y, 1048, 60), Card);
-                Lamp(32, y + 13, 34, lamp);
-                Label(new Rect(32, y + 13, 34, 34), mark, Mark20);
-                Label(new Rect(80, y, 380, 60), title, RowBold);
-                Label(new Rect(464, y, 300, 60), note, Row);
-                Label(new Rect(770, y, 150, 60), Km(w.Distance - v.Nose), RowRight);
-                Label(new Rect(924, y, 126, 60), w.Distance > path.Length ? "…" : Clock(v.Run.SecondsTo(w.Distance)), RowTime);
+                Box(new Rect(16, y, 1048, 49), Card);
+                Lamp(32, y + 7, 34, lamp);
+                Label(new Rect(32, y + 7, 34, 34), mark, Mark20);
+                Label(new Rect(80, y, 380, 49), title, RowBold);
+                Label(new Rect(464, y, 300, 49), note, Row);
+                Label(new Rect(770, y, 150, 49), Km(w.Distance - nose), RowRight);
+                Label(new Rect(924, y, 126, 49), w.Distance > path.Length ? "…" : Clock(v.Run.SecondsTo(w.Distance)), RowTime);
             }
             if (count == 0)
                 Label(new Rect(60, 640, 960, 60), "Nothing to note on the track ahead", Centered(SoftText));
         }
 
         // ---- The chart's words ------------------------------------------------
+
+        /// <summary>Room for a switch's mark, and the farthest one is moved to find it (0.3 km at 5 km).</summary>
+        private const double MarkGap = 40, MarkShift = 60;
+        private const int MarkRadius = 19;
 
         private static float XOf(double distance, double start, double total) => (float)(Pad + (distance - start) / total * (ChartW - 2 * Pad));
 
@@ -648,7 +696,7 @@ namespace CommsTablet.Map
             scale = (ProfileBottom - 72) / spread;
         }
 
-        private static void ChartWords(View v, double start, double total, double span)
+        private static void ChartWords(View v, double start, double total, double span, List<(AheadSwitch Switch, float X)> marks)
         {
             HeightRange(v, start, total, out var low, out var scale);
             var end = start + total;
@@ -661,10 +709,6 @@ namespace CommsTablet.Map
                 Label(new Rect(x + 24, ChartY + 3, width, 28), word, Small21);
                 x += 24 + width + 12;
             }
-
-            // Heights at the two rules.
-            foreach (var m in Rules(low, low + (ProfileBottom - 72) / scale))
-                Label(new Rect(ChartX + ChartW - 96, ChartY + HeightY(m, low, scale) - 26, 88, 24), $"{m:F0} m", HeightWord);
 
             // Grades, where there is room for them.
             var lastRight = -1000f;
@@ -705,29 +749,17 @@ namespace CommsTablet.Map
             // The switches to mind by name, and the axis.
             Label(new Rect(ChartX + Pad, ChartY + LimitBottom + 4, 200, 24), "SWITCHES", Heading21);
             var nameRight = 150f;
-            foreach (var s in v.Profile.Path.Switches)
+            foreach (var (s, mark) in marks)
             {
-                if (s.Distance <= v.Nose || s.Distance >= end || s.Meeting != SwitchMeeting.Facing || !Flagged(v, s))
+                if (s.Distance >= end || (!v.Routed && s.Meeting != SwitchMeeting.Facing) || !Flagged(v, s))
                     continue;
-                var at = Mathf.Min(XOf(s.Distance, start, total), ChartW - 66);
+                var at = Mathf.Min(mark, ChartW - 66);
                 if (at - 62 < nameRight)
                     continue;
                 nameRight = at + 62;
                 Label(new Rect(ChartX + at - 62, ChartY + LimitBottom + 4, 124, 24), SwitchName(v.Network, s), Bold21);
             }
-            if (v.Profile.Path.End == AheadEnd.DeadEnd && v.Profile.Path.Length < end)
-            {
-                var at = XOf(v.Profile.Path.Length, start, total);
-                Label(new Rect(ChartX + at + 8, ChartY + ProfileBottom - 34, 60, 24), "END", Small21);
-            }
-            foreach (var stop in v.Profile.Path.Stops)
-            {
-                if (stop.Distance <= v.Nose || stop.Distance >= end)
-                    continue;
-                var at = XOf(stop.Distance, start, total);
-                var word = stop.Kind == AheadStopKind.Reversal ? "REVERSE" : "ARRIVE";
-                Label(new Rect(ChartX + Mathf.Min(at + 8, ChartW - 112), ChartY + ProfileBottom - 34, 104, 24), word, Small21);
-            }
+            ProfileWords(v, start, total, low, scale);
             var tick = range == 2 ? 500 : range == 5 ? 1000 : 2000;
             for (var m = 0; m <= span + 1; m += tick)
             {
@@ -735,6 +767,81 @@ namespace CommsTablet.Map
                 var text = m == 0 ? "0" : m % 1000 == 0 ? $"{m / 1000} km" : $"{m / 1000.0:F1}";
                 Label(new Rect(ChartX + Mathf.Clamp(at, 40, ChartW - 40) - 40, ChartY + TickBottom, 80, 22), text, Centered(Small21));
             }
+        }
+
+        /// <summary>Keep stop labels and elevations clear of the vertical lines (#309).</summary>
+        private static void ProfileWords(View v, double start, double total, double low, double scale)
+        {
+            var path = v.Profile.Path;
+            var stops = new List<(float X, string Text)>();
+            foreach (var stop in path.Stops)
+                if (stop.Distance > v.Nose && stop.Distance < start + total)
+                    stops.Add((XOf(stop.Distance, start, total), stop.Kind == AheadStopKind.Reversal ? "REVERSE" : "ARRIVE"));
+            if (path.End == AheadEnd.DeadEnd && path.Length < start + total)
+                stops.Add((XOf(path.Length, start, total), "END"));
+
+            var taken = new List<Rect>();
+            foreach (var (at, text) in stops)
+            {
+                // Prefer the right or left of this line. Near a chart edge, stack the
+                // labels beside the whole cluster if neither side of one line fits.
+                var width = text == "END" ? 60 : 104;
+                var left = at - 8 - width;
+                var right = at + 8;
+                for (var i = 0; i < stops.Count; i++)
+                {
+                    var before = stops[stops.Count - 1 - i].X;
+                    var after = stops[i].X;
+                    if (before < at && before >= left - 2)
+                        left = before - 8 - width;
+                    if (after > at && after <= right + width + 2)
+                        right = after + 8;
+                }
+                var preferRight = right - at <= at - (left + width);
+                for (var n = 0; n < 8; n++)
+                {
+                    var x = (n % 2 == 0) == preferRight ? right : left;
+                    var r = new Rect(x, ProfileBottom - 34 - n / 2 * 26, width, 24);
+                    if (x < 4 || r.xMax > ChartW - 4 || taken.Exists(o => o.Overlaps(r)))
+                        continue;
+                    taken.Add(r);
+                    Label(new Rect(ChartX + r.x, ChartY + r.y, width, 24), text, Small21);
+                    break;
+                }
+            }
+
+            foreach (var m in Rules(low, low + (ProfileBottom - 72) / scale))
+            {
+                var r = new Rect(ChartW - 96, HeightY(m, low, scale) - 26, 88, 24);
+                for (var i = stops.Count - 1; i >= 0; i--)
+                    if (stops[i].X >= r.x - 2 && stops[i].X <= r.xMax + 2)
+                        r.x = stops[i].X - 8 - r.width;
+                if (r.x >= 4 && !taken.Exists(o => o.Overlaps(r)))
+                    Label(new Rect(ChartX + r.x, ChartY + r.y, r.width, r.height), $"{m:F0} m", HeightWord);
+            }
+        }
+
+        /// <summary>Use the same positions for each switch icon and its name.</summary>
+        private static List<(AheadSwitch Switch, float X)> SwitchMarks(View v, double start, double total)
+        {
+            var shown = new List<AheadSwitch>();
+            var at = new List<double>();
+            foreach (var s in v.Profile.Path.Switches)
+            {
+                var x = XOf(s.Distance, start, total);
+                if (s.Distance <= v.Nose || x < Pad || x >= ChartW - Pad)
+                    continue;
+                shown.Add(s);
+                at.Add(x);
+            }
+            var last = ChartW - MarkRadius - 1;
+            if (v.Profile.Path.End == AheadEnd.DeadEnd)
+                last = Mathf.Min(last, (int)XOf(v.Profile.Path.Length, start, total) - MarkRadius - 2);
+            var placed = GlyphRow.Spread(at.ToArray(), MarkGap, MarkShift, MarkRadius, Math.Max(MarkRadius, last));
+            var marks = new List<(AheadSwitch, float)>(shown.Count);
+            for (var i = 0; i < placed.Length; i++)
+                marks.Add((shown[i], (float)placed[i]));
+            return marks;
         }
 
         private static IEnumerable<double> Rules(double low, double high)
@@ -761,12 +868,15 @@ namespace CommsTablet.Map
                 h = h * 31 + (v.Routed ? 1 : 0);
                 h = h * 31 + (int)Math.Round(v.Nose);
                 foreach (var s in v.Profile.Path.Switches)
+                {
                     h = h * 31 + s.Junction * 3 + s.Branch + (int)s.Meeting * 7 + (s.Lined ? 0 : 11);
+                    h = h * 31 + v.Network.Junctions[s.Junction].selectedBranch;
+                }
                 return h;
             }
         }
 
-        private static void Paint(View v, double start, double total)
+        private static void Paint(View v, double start, double total, List<(AheadSwitch Switch, float X)> marks)
         {
             if (texture == null)
             {
@@ -853,30 +963,12 @@ namespace CommsTablet.Map
                     Column(x, lineY[x] - 4, lineY[x] + 4, Train);
             }
 
-            // The switches: met at the points a diamond, solid straight through, ringed set to diverge;
-            // met from behind, a small mark pointing back, hollow where the train will flip it.
-            foreach (var s in profile.Path.Switches)
-            {
-                var x = (int)XOf(s.Distance, start, total);
-                if (s.Distance <= v.Nose || x < Pad || x >= ChartW - Pad)
-                    continue;
-                if (s.Meeting == SwitchMeeting.Facing)
-                {
-                    var off = Flagged(v, s);
-                    Diamond(x, SwitchLine, 19, Dark);
-                    Diamond(x, SwitchLine, 17, !off ? Through : v.Routed ? Against : Up);
-                    if (off)
-                        Diamond(x, SwitchLine, 8, Dark);
-                }
-                else
-                    Back(x, SwitchLine, s.Meeting == SwitchMeeting.TrailingAgainst);
-            }
-
+            // The lines first, so no switch is under one; a reversal's ends above the switches (#309).
             if (profile.Path.End == AheadEnd.DeadEnd && length < start + total)
             {
                 var x = (int)XOf(length, start, total);
                 for (var w = 0; w < 3; w++)
-                    Column(x + w, 0, SwitchLine + 12, BrassEdge);
+                    Column(x + w, 32, SwitchLine + 12, BrassEdge);
             }
 
             foreach (var stop in profile.Path.Stops)
@@ -885,7 +977,36 @@ namespace CommsTablet.Map
                 if (stop.Distance <= v.Nose || x < Pad || x >= ChartW - Pad)
                     continue;
                 for (var w = 0; w < 3; w++)
-                    Column(x + w, 0, SwitchLine + 12, stop.Kind == AheadStopKind.Reversal ? Train : BrassEdge);
+                    Column(x + w, 32, LimitBottom + 3, stop.Kind == AheadStopKind.Reversal ? Train : BrassEdge);
+            }
+
+            // Diamonds face the points, squares trail them. Color describes the
+            // route and the arrow shows the live branch seen from the stem.
+            for (var i = 0; i < marks.Count; i++)
+            {
+                var (s, place) = marks[i];
+                var x = Mathf.RoundToInt(place);
+                // When a dense yard needs tighter spacing, fit the icon and its arrow between its neighbors.
+                var radius = MarkRadius;
+                if (i > 0)
+                    radius = Math.Min(radius, (x - Mathf.RoundToInt(marks[i - 1].X) - 1) / 2);
+                if (i + 1 < marks.Count)
+                    radius = Math.Min(radius, (Mathf.RoundToInt(marks[i + 1].X) - x - 1) / 2);
+                var facing = s.Meeting == SwitchMeeting.Facing;
+                var off = v.Routed ? !s.Lined : facing ? Diverging(v.Network, s) : s.Meeting == SwitchMeeting.TrailingAgainst;
+                var color = off ? (v.Routed ? Against : Up) : facing ? Through : Dimmed;
+                if (facing)
+                {
+                    Diamond(x, SwitchLine, radius, Dark);
+                    Diamond(x, SwitchLine, Math.Max(0, radius - (radius < 14 ? 1 : 2)), color);
+                }
+                else
+                {
+                    var half = Math.Min(13, radius);
+                    for (var dx = -half; dx <= half; dx++)
+                        Column(x + dx, SwitchLine - half, SwitchLine + half, color);
+                }
+                Arrow(x, SwitchLine, Side(v, s.Junction, v.Network.Junctions[s.Junction].selectedBranch), Math.Min(9, radius / 2));
             }
 
             for (var m = 0; m <= range * 1000 + 1; m += range == 2 ? 500 : range == 5 ? 1000 : 2000)
@@ -926,14 +1047,25 @@ namespace CommsTablet.Map
                 Span(cx - (r - Math.Abs(dy)), cx + (r - Math.Abs(dy)), cy + dy, c);
         }
 
-        private static void Back(int cx, int cy, bool hollow)
+        // Always show the live lie from the stem. The route's requested side
+        // belongs in the instruction, since it may differ from the arrow.
+        internal static string Side(View v, int junction, int branch)
         {
-            for (var dx = -8; dx <= 8; dx++)
+            var sides = SwitchGeometry.Of(v.Network, junction).Sides;
+            return branch >= 0 && branch < sides.Length ? sides[branch] : null;
+        }
+
+        private static void Arrow(int x, int y, string side, int size)
+        {
+            if (side == null || size < 2)
+                return;
+            var dx = side == "left" ? -1 : side == "right" ? 1 : 0;
+            var dy = dx == 0 ? -1 : 0;
+            for (var along = -size; along <= size; along++)
             {
-                var half = (dx + 8) * 10 / 16;
-                Column(cx + dx, cy - half, cy + half, Dimmed);
-                if (hollow && dx > -5 && dx < 7)
-                    Column(cx + dx, cy - half + 2, cy + half - 2, Dark);
+                var width = along < Math.Max(1, size / 4) ? size / 4 : size - along;
+                for (var across = -width; across <= width; across++)
+                    Put(x + dx * along - dy * across, y + dy * along + dx * across, Dark);
             }
         }
 
@@ -974,9 +1106,9 @@ namespace CommsTablet.Map
         /// <summary>Where SET SWITCHES was drawn on the last pass; zero when it was not.</summary>
         internal static Rect SetSwitchesForTest => setSwitchesDrawn;
 
-        internal static List<AheadSwitch> SwitchesToSetForTest(View v) => SwitchesToSet(v);
+        internal static List<AheadSwitch> SwitchesToSetForTest(View v) => v.Switches.ToSet;
 
-        internal static int CountAgainstForTest(View v) => CountAgainst(v);
+        internal static int CountAgainstForTest(View v) => v.Switches.Count;
 
         /// <summary>SET SWITCHES's line, cleared so the next press is read alone.</summary>
         internal static string NoticeForTest

@@ -44,11 +44,6 @@ namespace CommsTablet.Status
 
         private static TrainView shown;
         private static string why;
-        // The status line when nothing about the train needs doing, which the SPOT tab may replace with the approach.
-        private static string statusQuiet;
-        // The status strip's line, made at each pass: the screen reads it every frame.
-        private static string status = "";
-
 #if !PUBLIC_RELEASE
         /// <summary>The read the last pass drew, for the self-test.</summary>
         internal static TrainView ShownForTest => shown;
@@ -71,7 +66,6 @@ namespace CommsTablet.Status
         {
             shown = null;
             why = null;
-            status = "";
             widths.Clear();
             starts.Clear();
             lefts.Clear();
@@ -90,44 +84,59 @@ namespace CommsTablet.Status
             PassesForTest++;
 #endif
             shown = TrainStatusReader.Read(out why);
-            status = StatusLine();
+            page.LastStatus = why ?? "";
             if (shown == null)
             {
                 Label(new Rect(60, 340, 960, 80), why, Centered(SoftText));
                 return;
             }
+            page.LastStatus = shown.BrakeIssue ?? BrakeStatus(shown);
             if (page.Shows == TrainStatusPage.Kind.Service)
             {
                 // SERVICE takes the totals' room: its card is the engine, not the brakes. With more than one loco it
                 // names the one it shows in the identity row itself.
-                if (!TabletService.Draw(shown, BrakesName(shown)))
+                if (!TabletService.Draw(page, shown, BrakesName(shown)))
                     Identity(shown);
-                status = TabletService.StatusLine() ?? status;
+                page.LastStatus = TabletService.StatusLine() ?? page.LastStatus;
                 return;
             }
             Identity(shown);
+            if (page.Shows == TrainStatusPage.Kind.Overview)
+            {
+                TabletOverview.Draw(page, shown);
+                return;
+            }
             Totals(shown);
             // The supplies' rates are sampled on every tab, so SERVICE's time left is ready when it is opened (#200);
             // what most needs doing about them takes a quiet status line.
             var service = ServiceReader.Read(shown, false);
             var urgent = service != null ? Core.Service.ServiceRules.Worst(service.Warnings) : null;
-            if (status == statusQuiet && urgent.HasValue && urgent.Value.Urgency == Core.Service.Urgency.Act)
-                status = urgent.Value.Text;
+            var quiet = shown.BrakeIssue == null;
+            if (quiet && urgent.HasValue && urgent.Value.Urgency == Core.Service.Urgency.Act)
+            {
+                page.LastStatus = urgent.Value.Text;
+                quiet = false;
+            }
             if (page.Shows == TrainStatusPage.Kind.Cars)
                 Cars(page, shown);
             else if (page.Shows == TrainStatusPage.Kind.Spot)
             {
                 TabletSpot.Draw(shown);
                 // The strip says what most needs doing about the train; else the approach.
-                if (status == statusQuiet)
-                    status = TabletSpot.StatusLine() ?? status;
+                if (quiet)
+                    page.LastStatus = TabletSpot.StatusLine() ?? page.LastStatus;
             }
             else
                 Cuts(page, shown);
         }
 
-        /// <summary>The status strip's line, as the last pass made it.</summary>
-        internal static string StatusFor(TrainStatusPage page) => status;
+        private static string BrakeStatus(TrainView v)
+        {
+            if (v.Guest)
+                return Session.DvMp.InSession ? "Read from the train as its driver's game sends it" : "Read from the host's train as Multiplayer sends it";
+            var applied = v.Summary.Applied;
+            return applied > 0 ? $"{Count(applied, "brake", "brakes")} on, every car's air through" : "Every brake off, every car's air through";
+        }
 
         /// <summary>Which train, by its lead loco, and where the player is in it.</summary>
         private static void Identity(TrainView v)
@@ -168,10 +177,24 @@ namespace CommsTablet.Status
             Card(2, "VEHICLES", s.Cars.ToString(), $"{Count(s.Locos, "loco", "locos")}, {Count(cars, "car", "cars")}");
             var hand = Count(s.Handbrakes, "hand brake", "hand brakes");
             var under = s.CutOut > 0 ? $"{hand}, {s.CutOut} cut out" : hand;
+            if (s.Unknown > 0)
+                under += $", {s.Unknown} unknown";
             Card(3, "BRAKES", $"{Tint(s.Applied.ToString(), Brass2)} on  {s.Released} off", under);
-            var unit = s.Unit == BrakeUnit.InchesHg ? "in Hg" : "bar";
-            var pipe = double.IsNaN(s.HeadPipe) ? "—" : s.Cars > 1 ? $"{Pressure(s.HeadPipe, s.Unit)} / {Pressure(s.RearPipe, s.Unit)}" : Pressure(s.HeadPipe, s.Unit);
-            Card(4, "BRAKE PIPE", pipe, s.Cars > 1 ? $"head / rear, {unit}" : unit);
+            var (pipe, units) = PipeReadings(s);
+            Card(4, "BRAKE PIPE", pipe, units);
+        }
+
+        internal static (string readings, string units) PipeReadings(ConsistSummary s)
+        {
+            string Value(double reading, BrakeUnit unit) => double.IsNaN(reading) ? "—" : Pressure(reading, unit);
+            string Unit(BrakeUnit unit) => unit == BrakeUnit.InchesHg ? "in Hg" : "bar";
+            var head = Value(s.HeadPipe, s.HeadUnit);
+            var units = Unit(s.HeadUnit);
+            if (s.Cars <= 1)
+                return (head, units);
+            if (s.RearUnit != s.HeadUnit)
+                units += " / " + Unit(s.RearUnit);
+            return ($"{head} / {Value(s.RearPipe, s.RearUnit)}", $"head / rear, {units}");
         }
 
         private static void Card(int i, string label, string value, string under)
@@ -823,66 +846,6 @@ namespace CommsTablet.Status
                 return false;
             page.ListPage = next;
             return true;
-        }
-
-        /// <summary>The status strip: what most needs doing about the train, else how it is read.</summary>
-        private static string StatusLine()
-        {
-            var v = shown;
-            if (v == null)
-                return why ?? "";
-            var problem = BrakeProblem(v);
-            if (problem != null)
-                return problem;
-            var s = v.Summary;
-            if (s.Charging > 0)
-                return $"{Count(s.Charging, "car is", "cars are")} still charging";
-            if (v.Guest)
-                return statusQuiet = Session.DvMp.InSession ? "Read from the train as its driver's game sends it" : "Read from the host's train as Multiplayer sends it";
-            return statusQuiet = s.Applied > 0 ? $"{Count(s.Applied, "brake", "brakes")} on, every car's air through" : "Every brake off, every car's air through";
-        }
-
-        /// <summary>
-        /// What is wrong with the train's brakes, as the status strip says it:
-        /// the air stopping between cars, an end's angle cock open, hand brakes
-        /// on, cars without air; null when none is (SERVICE's "brakes" check too).
-        /// </summary>
-        internal static string BrakeProblem(TrainView v)
-        {
-            var s = v.Summary;
-            if (s.AirStopsAfter >= 0)
-            {
-                var between = $"between cars {s.AirStopsAfter + 1} and {s.AirStopsAfter + 2}";
-                switch (s.AirStop)
-                {
-                    case AirStop.HosesApart:
-                        return $"The air stops {between}: their hoses are not joined";
-                    case AirStop.CockClosed:
-                        return $"The air stops {between}: an angle cock is closed";
-                    default:
-                        return $"The air stops {between}: they are not coupled";
-                }
-            }
-            if (s.LeadCockOpen || s.RearCockOpen)
-                return $"The {(s.LeadCockOpen ? "lead" : "rear")} end's angle cock is open: the brake pipe vents";
-            if (s.Handbrakes > 0)
-            {
-                words.Length = 0;
-                var listed = 0;
-                for (var i = 0; i < v.Facts.Count && listed < 4; i++)
-                {
-                    if (!BrakeRules.HandbrakeApplied(v.Facts[i]))
-                        continue;
-                    words.Append(listed == 0 ? "" : ", ").Append(i + 1);
-                    listed++;
-                }
-                if (s.Handbrakes > listed)
-                    words.Append(", …");
-                return $"{Count(s.Handbrakes, "hand brake", "hand brakes")} on: car{(s.Handbrakes == 1 ? "" : "s")} {words}";
-            }
-            if (s.NoAir > 0)
-                return $"{Count(s.NoAir, "car has", "cars have")} no {(s.Unit == BrakeUnit.InchesHg ? "vacuum" : "air")} in the brake pipe";
-            return null;
         }
 
         /// <summary>A cut's name and its job: its kind, whether it is taken, and where its cars go next.</summary>

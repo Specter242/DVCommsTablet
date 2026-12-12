@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.14 (2026-12-12)
+
+- **Train Status: OVERVIEW tab.** Speed, next action, destination, brakes and supplies on one screen.
+- **Track Ahead:** shows your next action, the distance to standing cars, and an arrow for the way each switch is set.
+- The home button glows softly at night.
+- Fixed a freeze of about three seconds the first time the tablet was taken out in career.
+- Fixed Track Ahead saying every switch was set when one still needed throwing.
+- Fixed missing brake readings showing as released, and SERVICE saying "ready" with a broken boiler.
+
 ## 0.1.13 (2026-12-11)
 
 - Removed the Switches app (use Map for the switch map; aim-to-switch moved to the SWITCH tab in Tools).

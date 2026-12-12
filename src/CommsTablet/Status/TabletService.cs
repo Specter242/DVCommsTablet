@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using CommsTablet.Core.Service;
 using CommsTablet.Tablet;
+using CommsTablet.Pages;
 using UnityEngine;
 using static CommsTablet.Tablet.TabletSkin;
 
@@ -39,11 +40,8 @@ namespace CommsTablet.Status
         private static Look Cap17 => cap17 ?? (cap17 = SoftText.Sized(17, 11).With(TextAnchor.MiddleCenter));
 
         private static ServiceView shown;
-        /// <summary>The loco shown, kept across reads; null opens on the preferred one.</summary>
-        private static TrainCar selected;
         private static PowerUnit unit;
         private static readonly StringBuilder sb = new StringBuilder(160);
-        private static readonly List<(string Name, bool Ok)> checks = new List<(string, bool)>();
         private static readonly List<(float X, string Text, Color Color)> captions = new List<(float, string, Color)>();
         private static readonly List<ServiceWarning> sideWarnings = new List<ServiceWarning>();
         /// <summary>Where the drawing's card starts: under the arrows with more than one loco, else at the top (the app's own header names the loco).</summary>
@@ -52,14 +50,12 @@ namespace CommsTablet.Status
 #if !PUBLIC_RELEASE
         internal static ServiceView ShownForTest => shown;
         internal static PowerUnit UnitForTest => unit;
-        internal static IReadOnlyList<(string Name, bool Ok)> ChecksForTest => checks;
-        internal static void SelectForTest(TrainCar car) => selected = car;
+        internal static IReadOnlyList<(string Name, bool Ok)> ChecksForTest => unit.Checks;
 #endif
 
         internal static void Forget()
         {
             shown = null;
-            selected = null;
             unit = null;
             ServiceReader.Forget();
             LocoOutline.Forget();
@@ -71,9 +67,9 @@ namespace CommsTablet.Status
         /// one loco: the one shown, its place, the arrows), so the app's own
         /// row, naming the lead loco, is left out.
         /// </summary>
-        internal static bool Draw(TrainView v, string brakes)
+        internal static bool Draw(TrainStatusPage page, TrainView v, string brakes)
         {
-            shown = ServiceReader.Read(v, true, selected);
+            shown = ServiceReader.Read(v, true, page.ServiceEngine);
             unit = null;
             if (shown == null)
                 return false;
@@ -84,17 +80,17 @@ namespace CommsTablet.Status
                 Label(new Rect(Left + Pad, HeadTop + 12 + Row, Width - 2 * Pad, Row), "Couple an engine to see its fuel, water and condition", Soft22);
                 return false;
             }
-            var at = shown.Units.FindIndex(x => x.Car == selected);
+            var at = shown.Units.FindIndex(x => x.Car == page.ServiceEngine);
             if (at < 0)
             {
                 at = shown.Preferred;
-                selected = shown.Units[at].Car;
+                page.ServiceEngine = shown.Units[at].Car;
             }
             unit = shown.Units[at];
             drawTop = HeadTop;
             var many = shown.Units.Count > 1;
             if (many)
-                Header(v, at, brakes);
+                Header(page, v, at, brakes);
             Drawing(new Rect(Left, drawTop, Width, DrawHeight));
             // The detail card as tall as what it holds, the pre-run check under it; never past the status strip.
             var detailTop = drawTop + DrawHeight + 8;
@@ -124,7 +120,7 @@ namespace CommsTablet.Status
         /// loco shown and its place in the train, the consist's outlines (the
         /// one shown framed), ◄ 1 of 2 ►, and the brakes at the right.
         /// </summary>
-        private static void Header(TrainView v, int at, string brakes)
+        private static void Header(TrainStatusPage page, TrainView v, int at, string brakes)
         {
             var u = unit;
             var n = shown.Units.Count;
@@ -139,13 +135,13 @@ namespace CommsTablet.Status
             var prev = new Rect(count.x - 56, y, 56, h);
             if (Button(prev, "◄", Plate))
             {
-                selected = shown.Units[(at + n - 1) % n].Car;
+                page.ServiceEngine = shown.Units[(at + n - 1) % n].Car;
                 Changed();
             }
             Label(count, $"{at + 1} of {n}", Row25.With(TextAnchor.MiddleCenter));
             if (Button(next, "►", Plate))
             {
-                selected = shown.Units[(at + 1) % n].Car;
+                page.ServiceEngine = shown.Units[(at + 1) % n].Car;
                 Changed();
             }
             // The consist's outlines in train order, in at most 200 pixels.
@@ -1015,15 +1011,11 @@ namespace CommsTablet.Status
         {
             var r = new Rect(Left, top, Width, Bottom - FootTop);
             Box(r, Card);
-            Checks();
-            var failing = checks.FindIndex(c => !c.Ok);
-            string why;
-            if (shown.Brakes != null)
-                why = Tint(shown.Brakes, Brass2);
-            else if (failing >= 0)
-                why = Tint(unit.Warnings.Count > 0 ? unit.Warnings[0].Text : "Not ready", Brass2);
-            else
-                why = Tint("Pre-run check: ready", Soft);
+            var checks = unit.Checks;
+            var worst = unit.Worst;
+            var problem = worst?.Urgency == Urgency.Act ? worst.Value.Text : shown.Brakes ?? worst?.Text;
+            var why = problem == null ? Tint(shown.Units.Count > 1 ? "This engine ready" : "Pre-run check: ready", Soft)
+                : Tint(problem, worst?.Urgency == Urgency.Act ? Alarm : Brass2);
             if (v.Guest && shown.Priced)
                 why += Tint("  (this game's prices)", Dim);
             var x = Left + Width - Pad;
@@ -1038,26 +1030,6 @@ namespace CommsTablet.Status
                 Label(new Rect(x + 20, r.y, w - 20, r.height), name, Small19.Tinted(ok ? Soft : bad));
             }
             Label(new Rect(Left + Pad, r.y, x - Left - Pad - 12, r.height), why, Small19);
-        }
-
-        /// <summary>The pre-run check: each supply, oiling, parts, and the train's brakes, each failing exactly when a warning says so.</summary>
-        private static void Checks()
-        {
-            checks.Clear();
-            var u = unit;
-            foreach (var s in u.Supplies)
-            {
-                if (s.Kind == Core.Service.Supply.Battery && u.Shape != LocoShape.Electric)
-                    continue;
-                checks.Add((s.Name.ToLowerInvariant(), !ServiceRules.Level(s.Kind, s.Normalized, s.SecondsLeft).HasValue));
-            }
-            if (!double.IsNaN(u.Lubricator) || !double.IsNaN(u.OilingPoints))
-                checks.Add(("oiling", !ServiceRules.Oiling("", u.Lubricator).HasValue && !ServiceRules.Oiling("", u.OilingPoints).HasValue));
-            var partsOk = true;
-            foreach (var h in new[] { u.Body, u.Wheels, u.Engine, u.Electrics })
-                partsOk &= !ServiceRules.Part("", h).HasValue;
-            checks.Add(("parts", partsOk));
-            checks.Add(("brakes", shown.Brakes == null));
         }
     }
 }

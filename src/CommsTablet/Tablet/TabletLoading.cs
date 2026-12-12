@@ -154,7 +154,7 @@ namespace CommsTablet.Tablet
     internal static class MultiplayerItems
     {
         private static MethodBase Target() =>
-            AccessTools.TypeByName("Multiplayer.Components.Networking.World.NetworkedItemManager") is Type manager
+            ModTypes.Find("Multiplayer.Components.Networking.World.NetworkedItemManager") is Type manager
                 ? AccessTools.DeclaredMethod(manager, "BuildPrefabLookup") : null;
 
         internal static bool Prepare() => Target() != null;

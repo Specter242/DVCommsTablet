@@ -126,6 +126,7 @@ namespace CommsTablet.Tablet
             var statusCuts = new TrainStatusPage(this, TrainStatusPage.Kind.Cuts);
             var statusSpot = new TrainStatusPage(this, TrainStatusPage.Kind.Spot);
             var statusService = new TrainStatusPage(this, TrainStatusPage.Kind.Service);
+            var overview = new TrainStatusPage(this, TrainStatusPage.Kind.Overview);
             var stationBoard = new StationBoardPage(this, StationBoardPage.Kind.Board);
             var stationIncoming = new StationBoardPage(this, StationBoardPage.Kind.Incoming);
             var rerail = new RerailPage(this);
@@ -133,7 +134,7 @@ namespace CommsTablet.Tablet
             var startup = new StartupPage(this);
             var damage = new DamagePage(this);
             var items = new ItemsPage(this);
-            Pages.AddRange(new TabletPage[] { summon, buy, spawn, cargo, paint, wheels, change, switches, map, ahead, statusCars, statusCuts, statusSpot, statusService, stationBoard, stationIncoming, rerail, clear, startup, damage, items });
+            Pages.AddRange(new TabletPage[] { summon, buy, spawn, cargo, paint, wheels, change, switches, map, ahead, statusCars, statusCuts, statusSpot, statusService, overview, stationBoard, stationIncoming, rerail, clear, startup, damage, items });
             // The game's own interface glyphs where it has one (a paint roller is drawn in their style).
             Apps.Add(new TabletApp("Vehicles", "UI_TrainLoco", "vehicles", summon, buy, spawn));
             Apps.Add(new TabletApp("Cargo", "UI_Item", "cargo", cargo));
@@ -141,7 +142,7 @@ namespace CommsTablet.Tablet
             Apps.Add(new TabletApp("Map", "UI_Map", "map", map));
             Apps.Add(new TabletApp("Track Ahead", null, "ahead", ahead));
             // The player's train at a glance: its weight, length, each car's brakes, and the jobs on its cuts (decision 25).
-            Apps.Add(new TabletApp("Train Status", null, "status", statusCars, statusCuts, statusSpot, statusService));
+            Apps.Add(new TabletApp("Train Status", null, "status", statusCars, statusCuts, statusSpot, statusService, overview));
             // On the Murphy Branch with MurphyOps, each station's tracks and the cars on them (#224); hidden elsewhere.
             Apps.Add(new TabletApp("Stations", null, "stations", stationBoard, stationIncoming));
             Apps.Add(new TabletApp("Tools", "UI_Mods", "tools", switches, rerail, clear, startup, damage, items));

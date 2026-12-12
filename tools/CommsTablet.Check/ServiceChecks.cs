@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CommsTablet.Core.Service;
+using CommsTablet.Status;
 using CommsTablet.Core.Spot;
 using CommsTablet.Core.Tracks;
 
@@ -18,9 +19,30 @@ namespace CommsTablet.Check
             report = reportTo;
             Rates();
             Warnings();
+            Readiness();
             Words();
             Cost();
             Nearest();
+        }
+
+        private static void Readiness()
+        {
+            void Case(PowerUnit unit, string brakes, string expected)
+            {
+                var view = new ServiceView { Brakes = brakes };
+                view.Units.Add(unit);
+                ServiceReader.Warn(view);
+                var worst = ServiceRules.Worst(view.Warnings);
+                check(unit.Checks.TrueForAll(c => c.Ok) == (expected == null)
+                      && (expected == null ? !worst.HasValue : worst?.Text.Contains(expected) == true),
+                    "SERVICE lamps and warnings agree for " + (expected ?? "healthy engine"), worst?.Text);
+            }
+            Case(new PowerUnit(), null, null);
+            Case(new PowerUnit { BoilerBroken = true }, null, "boiler is broken");
+            Case(new PowerUnit { CrownSheet = ServiceRules.CrownHot }, "brake reading unknown", "overheating");
+            Case(new PowerUnit { Heats = { new Heat { Name = "engine", Celsius = 110, Overheat = 100 } } }, null, "overheating");
+            Case(new PowerUnit(), "brake reading unknown", "unknown");
+            Case(new PowerUnit { Supplies = { new SupplyLevel { Kind = Supply.Fuel, Capacity = 100, Amount = 5, Name = "Fuel" } } }, null, "Fuel");
         }
 
         /// <summary>The nearest service whatever way the switches lie: through each leg, counting those to throw.</summary>
