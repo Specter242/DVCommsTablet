@@ -47,6 +47,10 @@ namespace CommsTablet.Core.Boards
         public string Name;
         public string StationId;
         public bool Interchange;
+        /// <summary>The destination's MurphyOps ID, as a waybill names it.</summary>
+        public string DestId;
+        /// <summary>The stretches of the track a car is spotted on, in meters along it.</summary>
+        public readonly List<(double From, double To)> Spots = new List<(double, double)>();
     }
 
     /// <summary>One MurphyOps car, where it is, and its waybill.</summary>
@@ -63,6 +67,8 @@ namespace CommsTablet.Core.Boards
         public string Waybill;
         /// <summary>"Open", "Servicing" or "AwaitingPickup", MurphyOps' waybill states; null without a waybill.</summary>
         public string State;
+        /// <summary>The destination's MurphyOps ID.</summary>
+        public string DestId;
         public string DestCode;
         public string DestName;
         public string DestStationId;
@@ -132,7 +138,8 @@ namespace CommsTablet.Core.Boards
         public static string ShortTrack(string track)
         {
             if (StationCodeOf(track) == null)
-                return track;
+                // A custom map's own track: "[#] main-24" is "main-24".
+                return track != null && track.StartsWith("[#] ", StringComparison.Ordinal) ? track.Substring(4) : track;
             var parts = track.Split('_');
             var last = parts[parts.Length - 1];
             return last.Length > 2 && last[0] == '[' && last[last.Length - 1] == ']' ? last.Substring(1, last.Length - 2) : last;

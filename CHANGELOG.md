@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0 (2026-12-16)
+
+- **Track Ahead:** routes prefer the main line, the right-hand track on double track, and going around yards you only pass.
+- **Train Status:** LINE UP on a job's cut sets the switches to where its cars go next (Dispatcher license).
+- Fixed SPOT turning the train around with the track; the loco end now stays at the left.
+- Fixed station maps' buttons covering the compass.
+
 ## 0.1.14 (2026-12-12)
 
 - **Train Status: OVERVIEW tab.** Speed, next action, destination, brakes and supplies on one screen.

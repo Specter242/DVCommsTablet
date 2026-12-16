@@ -32,6 +32,7 @@
     <Reference Include="BezierCurves" HintPath="$(DvManagedDir)/BezierCurves.dll" />
     <Reference Include="DV.SignPlacer" HintPath="$(DvManagedDir)/DV.SignPlacer.dll" />
     <Reference Include="DV.SignPlacer.Utils" HintPath="$(DvManagedDir)/DV.SignPlacer.Utils.dll" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(DvManagedDir)/Newtonsoft.Json.dll" />
     <Reference Include="UnityEngine" HintPath="$(DvManagedDir)/UnityEngine.dll" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(DvManagedDir)/UnityEngine.CoreModule.dll" />
     <Reference Include="UnityEngine.AudioModule" HintPath="$(DvManagedDir)/UnityEngine.AudioModule.dll" />

@@ -84,7 +84,7 @@ namespace CommsTablet.Pages
                 return;
             if (!Rearrange.InReach)
             {
-                Notice = "Too far; come within 100 m";
+                Notice = $"Too far; come within {Core.Units.UnitFormat.Length(100, TabletUnits.Lengths)}";
                 return;
             }
             Notice = Rearrange.Apply(listed[tile]) ? null : Rearrange.Reason;

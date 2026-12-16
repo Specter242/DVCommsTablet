@@ -92,12 +92,14 @@ namespace CommsTablet.Check
             Release();
             BookletChecks.Run(Check);
             TrackAheadChecks.Run(Check);
+            LineChecks.Run(Check);
             if (Environment.GetEnvironmentVariable("TABLET_BENCHMARK") == "1")
                 Benchmarks.Run();
             TrainStatusChecks.Run(Check, mods);
             SpotChecks.Run(Check);
             ServiceChecks.Run(Check);
             BoardChecks.Run(Check);
+            UnitChecks.Run(Check, mods);
             Optional(mods);
 
             Console.WriteLine($"{passed} checks passed, {Failures.Count} failed");
@@ -116,7 +118,20 @@ namespace CommsTablet.Check
         {
             var mod = typeof(Main).Assembly;
             var settings = mod.GetTypes().Where(t => typeof(UnityModManagerNet.UnityModManager.ModSettings).IsAssignableFrom(t)).Select(t => t.FullName).ToList();
+#if IMPERIAL_UNITS
+            // #352 (owner, 2026-12-14): one setting, Units, and nothing hidden beside it (private and test builds).
+            var drawn = typeof(TabletSettings).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                .Where(f => !f.DeclaringType.Assembly.GetName().Name.StartsWith("UnityModManager")).Select(f => f.Name).ToList();
+            Check(settings.SequenceEqual(new[] { typeof(TabletSettings).FullName }) && drawn.SequenceEqual(new[] { "Units" }),
+                "the mod's only setting is Units (no developer options or testbeds in Settings.xml)", string.Join(", ", settings.Concat(drawn)));
+#else
+            // Without IMPERIAL_UNITS (the public release): metric only, no settings of its own, and none of the units setting's code.
             Check(settings.Count == 0, "the mod has no settings of its own (no Settings.xml, nothing hidden there)", string.Join(", ", settings));
+            var unitTypes = new[] { "CommsTablet.ImperialLink", "CommsTablet.MapLink", "CommsTablet.TabletSettings", "CommsTablet.Core.Units.UnitsChoice", "CommsTablet.Core.Units.UnitSet" }
+                .Where(n => mod.GetType(n, false) != null).ToList();
+            Check(unitTypes.Count == 0 && !TabletUnits.Speed && !TabletUnits.Lengths && !TabletUnits.Weights,
+                "the build is metric, with no units setting and none of its code", string.Join(", ", unitTypes));
+#endif
 #if PUBLIC_RELEASE
             var friends = mod.GetCustomAttributes<System.Runtime.CompilerServices.InternalsVisibleToAttribute>().Select(a => a.AssemblyName).ToList();
             Check(friends.SequenceEqual(new[] { "CommsTablet.Check" }), "the public build opens its internals to the contract check alone", string.Join(", ", friends));
@@ -450,7 +465,11 @@ namespace CommsTablet.Check
                     foreach (var row in read)
                         Console.WriteLine($"  {row.Kind,-7} {row.Label}{(row.Badge != null ? $" [{row.Badge}]" : "")}{(row.Field != null ? $" ({row.Field.Name})" : "")}"
                                           + (row.Kind == SettingKind.Number ? $" {row.Text}{(row.Bounded ? $", {row.Min} to {row.Max}" : "")}, step {row.Step}" : row.Kind == SettingKind.Choice ? $" {row.Text}" : ""));
-                Check(error == null && read.Any(r => r.Kind != SettingKind.Heading), $"{type.FullName} reads into settings rows", error);
+                // Murphy Imperial draws its own window (OnGUI, no [Draw] fields): the tablet says there is nothing to change.
+                if (type.FullName == "MurphyImperial.Settings")
+                    Check(error == null && read.All(r => r.Kind == SettingKind.Heading), "Murphy Imperial's settings (its own window) read as nothing to change, without an error", error);
+                else
+                    Check(error == null && read.Any(r => r.Kind != SettingKind.Heading), $"{type.FullName} reads into settings rows", error);
                 // A mod's one-time actions (Realistic Firing 1.23.0's give and renew switches) never become rows.
                 var oneTime = read.Where(r => r.Field != null && ModSettingsLink.OneTimeFields.Contains(r.Field.Name)).Select(r => r.Field.Name).ToList();
                 Check(oneTime.Count == 0, $"{type.FullName}: no one-time action on the tablet", string.Join(", ", oneTime));

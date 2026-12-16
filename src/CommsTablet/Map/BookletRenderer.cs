@@ -27,6 +27,17 @@ namespace CommsTablet.Map
 #if !PUBLIC_RELEASE
         /// <summary>The paper the copies had, as replaced (the sprites' names and how many), for the self-test's log.</summary>
         public static readonly Dictionary<string, int> PaperReplaced = new Dictionary<string, int>();
+
+        /// <summary>Where the shown page's compass pieces stand now, in its schematic's units (y up), for the self-test (#350).</summary>
+        public static List<Vector2> CompassShownForTest()
+        {
+            var list = new List<Vector2>();
+            if (shownRoot != null)
+                foreach (var image in shownRoot.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                    if (IsCompass(image) && image.enabled && ActiveUnder(image.transform, shownRoot))
+                        list.Add(shownRoot.InverseTransformPoint(image.transform.position));
+            return list;
+        }
 #endif
 
         // A page's parts the tablet shows its own way: the header, the tabs, the route map's title.
@@ -122,10 +133,47 @@ namespace CommsTablet.Map
                 }
                 shown = paper;
                 shownRoot = paper.GetComponentsInChildren<RectTransform>(true).FirstOrDefault(t => t.name == (page.IsRoute ? "OuterWrapper" : "SMap") && ActiveUnder(t, paper.transform));
+                MoveCompass(page, paper, shownRoot);
                 Canvas.ForceUpdateCanvases();
             }
             return shownRoot;
         }
+
+        /// <summary>
+        /// Moves the copy's compass rose beside the track, as the page's
+        /// <see cref="BookletPage.CompassShift"/> says (#350): once a copy, the
+        /// rose's top pieces only (a piece under another moves with it).
+        /// </summary>
+        private static void MoveCompass(BookletPage page, StaticPageTemplatePaper paper, RectTransform root)
+        {
+            var shift = page.CompassShift;
+            if (root == null || (shift.X == 0 && shift.Z == 0) || !compassMoved.Add(paper))
+                return;
+            foreach (var image in root.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+            {
+                if (!IsCompass(image) || UnderCompass(image.transform.parent, root))
+                    continue;
+                var at = root.InverseTransformPoint(image.transform.position);
+                // The page's y runs down, the schematic's up.
+                image.transform.position = root.TransformPoint(new Vector3(at.x + (float)shift.X, at.y - (float)shift.Z, at.z));
+            }
+        }
+
+        private static bool IsCompass(UnityEngine.UI.Image image) => image.sprite != null && image.sprite.name.StartsWith("SM-Compass", StringComparison.Ordinal);
+
+        private static bool UnderCompass(Transform t, Transform root)
+        {
+            for (; t != null && t != root; t = t.parent)
+            {
+                var image = t.GetComponent<UnityEngine.UI.Image>();
+                if (image != null && IsCompass(image))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>The copies' pages whose rose is moved (a new read's copies start afresh).</summary>
+        private static readonly HashSet<StaticPageTemplatePaper> compassMoved = new HashSet<StaticPageTemplatePaper>();
 
         /// <summary>Puts the copies away: nothing of them is active until a page is drawn again.</summary>
         public static void Hide()
@@ -166,6 +214,7 @@ namespace CommsTablet.Map
             if (preparedFor == holder)
                 return;
             preparedFor = holder;
+            compassMoved.Clear();
             foreach (var t in holder.GetComponentsInChildren<Transform>(true))
                 if (Hidden.Contains(t.name))
                     t.gameObject.SetActive(false);

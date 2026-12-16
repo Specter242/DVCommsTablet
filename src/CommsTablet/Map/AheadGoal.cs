@@ -37,6 +37,9 @@ namespace CommsTablet.Map
         /// <summary>The cars the job's task moves there, or null for a goal the player set.</summary>
         public List<Car> Cars;
 
+        /// <summary>Whether the cars' MurphyOps waybills send them there, not a job (#298).</summary>
+        public bool Waybill;
+
         public bool SameAs(AheadGoal other) => other != null && other.Track == Track && other.JobId == JobId && other.Offset == Offset;
 
         /// <summary>
@@ -46,7 +49,7 @@ namespace CommsTablet.Map
         internal static AheadGoal ForPlace(TrackNetwork network, TrackPosition place, string where)
         {
             var rail = network.Tracks[place.Track];
-            var name = TrackName(rail.LogicTrack());
+            var name = Status.LineReader.CodesOn(rail.name) ?? TrackName(rail.LogicTrack());
             // Tracks the booklet does not number have only an internal ID ("#Y-#S203#T").
             if (string.IsNullOrEmpty(name) || name == "?" || name.IndexOf('#') >= 0)
                 name = where != null ? "Track at " + where : "Main line";
@@ -61,12 +64,17 @@ namespace CommsTablet.Map
 
         /// <summary>A track to show the train on, with no job and no stop: the SPOT tab's own pick.</summary>
         internal static AheadGoal ForTrack(TrackNetwork network, int track, string why) =>
-            new AheadGoal { Track = track, Name = TrackName(network.Tracks[track].LogicTrack()), Why = why };
+            new AheadGoal { Track = track, Name = Status.LineReader.CodesOn(network.Tracks[track].name) ?? TrackName(network.Tracks[track].LogicTrack()), Why = why };
 
-        /// <summary>Whether a track has a name on the booklets ("OWN-B6L"), not only an internal ID: a yard's or an industry's track.</summary>
+        /// <summary>
+        /// Whether a track has a name on the booklets ("OWN-B6L"), not only an internal ID: a yard's or an industry's track.
+        /// On the Murphy Branch an industry's track has only an internal one; its waybill code names it (#298).
+        /// </summary>
         internal static bool IsNamed(TrackNetwork network, int track)
         {
             var rail = track >= 0 && track < network.Tracks.Length ? network.Tracks[track] : null;
+            if (rail != null && Status.LineReader.CodesOn(rail.name) != null)
+                return true;
             var logic = rail != null ? rail.LogicTrack() : null;
             if (logic == null || logic.ID == null || string.IsNullOrEmpty(logic.ID.yardId))
                 return false;

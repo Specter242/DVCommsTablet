@@ -54,6 +54,10 @@ guide). `src/CommsTablet/Guests/` is the host side.
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
 
+**1.0.0**: Track Ahead's routes prefer the main line; LINE UP on a job's
+cut sets its switches; SPOT keeps the loco end at the left; and station
+maps' buttons no longer cover the compass.
+
 **0.1.14**: Train Status has an OVERVIEW tab; Track Ahead shows your next
 action, the distance to standing cars and which way each switch is set; the
 home button glows at night; and the tablet no longer freezes at its first

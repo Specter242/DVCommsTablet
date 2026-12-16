@@ -25,6 +25,53 @@ namespace CommsTablet.Check
             Spot();
             Speeds();
             Switches();
+            Waybills();
+        }
+
+        /// <summary>#298: a waybill's spot, over two tracks end to end, under and ahead of a train.</summary>
+        private static void Waybills()
+        {
+            bool Near(double a, double b, double tol = 1e-6) => Math.Abs(a - b) <= tol;
+            // A lead, then an industry's two tracks end to end, the second laid the other way round (as Sylva Paperboard's are).
+            var b1 = new TrackGraphBuilder();
+            var lead = b1.AddTrack(300, new MapPoint(0, 0), new MapPoint(300, 0));
+            var near = b1.AddTrack(50, new MapPoint(300, 0), new MapPoint(350, 0));
+            var far = b1.AddTrack(100, new MapPoint(450, 0), new MapPoint(350, 0));
+            b1.Join(lead, TrackEnd.End, near, TrackEnd.Start);
+            b1.Join(near, TrackEnd.End, far, TrackEnd.End);
+            var g = b1.Build();
+            var spots = new[] { new SpotStretch(near, 10, 48), new SpotStretch(far, 20, 98) };
+
+            // The first end at 250 m on the lead, heading for it; the train 60 m long behind.
+            var outward = AheadPath.Aligned(g, new TrackPosition(lead, 250), TrackDirection.Forward, 1500, _ => 0);
+            var inward = AheadPath.Aligned(g, new TrackPosition(lead, 250), TrackDirection.Backward, 1500, _ => 0);
+            var zones = WaybillSpot.Zones(outward, inward, spots);
+            check(zones.Count == 1 && Near(zones[0].Lo, 60) && Near(zones[0].Hi, 180), "a spot over two tracks is one zone ahead, up to its end on the second",
+                string.Join(" ", zones.ConvertAll(z => $"{z.Lo}..{z.Hi}")));
+            check(Near(zones[0].Away(60), 60), "it lies as far as its near edge");
+            var last = zones[0].FromLast(60);
+            check(Near(last.Lo, -240) && Near(last.Hi, -120), "from the train's other end it lies behind", $"{last.Lo}..{last.Hi}");
+
+            // Standing across the joint: the first end 30 m into the second track.
+            outward = AheadPath.Aligned(g, new TrackPosition(far, 70), TrackDirection.Backward, 1500, _ => 0);
+            inward = AheadPath.Aligned(g, new TrackPosition(far, 70), TrackDirection.Forward, 1500, _ => 0);
+            zones = WaybillSpot.Zones(outward, inward, spots);
+            check(zones.Count == 1 && Near(zones[0].Lo, -70) && Near(zones[0].Hi, 50), "under the train it is still one zone",
+                string.Join(" ", zones.ConvertAll(z => $"{z.Lo}..{z.Hi}")));
+            check(Near(zones[0].Away(60), 0), "a zone under the train is no distance away");
+            check(outward.End == AheadEnd.DeadEnd && Near(outward.Length, 70), "the line ends past it");
+
+            // Two cars, bogies 2 and 10, 14 and 22 m behind the measured end.
+            var cars = new[] { (2.0, 10.0), (14.0, 22.0) };
+            var (more, room) = WaybillSpot.Moves(new SpotZone(40, 80), double.NaN, cars);
+            check(Near(more, 54) && Near(room, 90), "the last car's leading bogie has to reach the spot; the first car's trailing one may not leave it", $"{more} {room}");
+            (more, room) = WaybillSpot.Moves(new SpotZone(40, 80), 85, cars);
+            check(Near(room, 85), "the line's end stops the train before the spot's does");
+            (more, room) = WaybillSpot.Moves(new SpotZone(-12, -8), double.NaN, cars);
+            check(Near(more, 2) && Near(room, 2), "a spot just long enough for a bogie of each car takes both at one place", $"{more} {room}");
+            (more, room) = WaybillSpot.Moves(new SpotZone(40, 41), double.NaN, new[] { (2.0, 10.0), (54.0, 62.0) });
+            check(more > room, "cars too long together for the spot do not fit", $"{more} {room}");
+            check(WaybillSpot.Zones(outward, inward, new[] { new SpotStretch(99, 0, 10) }).Count == 0, "a spot on no track of the line is not ahead");
         }
 
         /// <summary>#202: a switch's fouling zone, how a train stands to it, and the clearance point from the geometry.</summary>

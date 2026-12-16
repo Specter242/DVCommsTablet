@@ -14,6 +14,13 @@
   <PropertyGroup Condition="'$(PublicRelease)' == 'true'">
     <DefineConstants>$(DefineConstants);PUBLIC_RELEASE</DefineConstants>
   </PropertyGroup>
+  <!-- The tablet's Units setting and US units (IMPERIAL_UNITS) are in private and test builds
+       only. The public release is metric with no units setting, as is a test build made with
+       -p:ImperialUnits=false: the public release's units with the self-test's access, for an
+       in-game run of what the public release shows. -->
+  <PropertyGroup Condition="'$(PublicRelease)' != 'true' And '$(ImperialUnits)' != 'false'">
+    <DefineConstants>$(DefineConstants);IMPERIAL_UNITS</DefineConstants>
+  </PropertyGroup>
   <!-- Published assemblies must not carry local paths (the debug-symbol path
        names the build machine's home folder). -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">

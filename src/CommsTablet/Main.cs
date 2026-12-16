@@ -10,6 +10,11 @@ namespace CommsTablet
     {
         public static UnityModManager.ModEntry Mod { get; private set; }
 
+#if IMPERIAL_UNITS
+        /// <summary>The tablet's own settings (#352: its units), shown in its Settings app.</summary>
+        public static TabletSettings Settings;
+#endif
+
         /// <summary>The mod's patch classes that failed to apply this session, by name.</summary>
         internal static IReadOnlyList<string> FailedPatches { get; private set; } = new string[0];
 
@@ -47,6 +52,9 @@ namespace CommsTablet
             if (giveResult != null)
                 GUILayout.Label(giveResult);
             GUILayout.Label("The tablet is also sold beside the comms radio in the shops.");
+#if IMPERIAL_UNITS
+            Settings?.Draw(modEntry);
+#endif
         }
 
         // Entry method named in Info.json. Patches stay applied until the game
@@ -54,6 +62,18 @@ namespace CommsTablet
         public static bool Load(UnityModManager.ModEntry modEntry)
         {
             Mod = modEntry;
+#if IMPERIAL_UNITS
+            try
+            {
+                Settings = UnityModManager.ModSettings.Load<TabletSettings>(modEntry);
+            }
+            catch (Exception e)
+            {
+                modEntry.Logger.Warning($"The tablet's settings could not be read ({e.GetBaseException().Message}); using the defaults");
+                Settings = new TabletSettings();
+            }
+            modEntry.OnSaveGUI = entry => Settings?.Save(entry);
+#endif
             foreach (var missing in GameMembers.Missing)
                 modEntry.Logger.Error($"The game has changed under the tablet ({missing}); the pages that need it stay hidden");
             modEntry.OnGUI = DrawSettings;

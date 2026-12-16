@@ -77,6 +77,18 @@ namespace CommsTablet.Status
             return line;
         }
 
+        /// <summary>The waybill destinations' codes on a track ("BCE-C1 · BCE-D1"), or null for a track no waybill names.</summary>
+        internal static string CodesOn(string track)
+        {
+            if (track == null || Read(out _) == null || tracks == null)
+                return null;
+            string codes = null;
+            foreach (var t in tracks)
+                if (t.Track == track)
+                    codes = codes == null ? t.Code : codes + " · " + t.Code;
+            return codes;
+        }
+
         private static object P(object o, string name)
         {
             if (o == null)
@@ -157,6 +169,7 @@ namespace CommsTablet.Status
                     var (code, name, where) = MurphyOpsLink.Destination(data, dest);
                     car.Waybill = S(wb, "Id") ?? id;
                     car.State = P(wb, "State")?.ToString();
+                    car.DestId = dest;
                     car.DestCode = code;
                     car.DestName = name;
                     car.DestStationId = where == null ? null : S(where, "AreaId") ?? S(P(where, "Industry"), "AreaId");
@@ -192,9 +205,9 @@ namespace CommsTablet.Status
             tracks = new List<LineTrack>();
             foreach (var industry in (P(data, "Industries") as IEnumerable) ?? Array.Empty<object>())
                 foreach (var component in (P(industry, "Components") as IEnumerable) ?? Array.Empty<object>())
-                    AddTracks(component, S(component, "Code"), S(industry, "Name"), S(industry, "AreaId"), false);
+                    AddTracks(component, S(component, "FullId"), S(component, "Code"), S(industry, "Name"), S(industry, "AreaId"), false);
             foreach (var x in (P(data, "Interchanges") as IEnumerable) ?? Array.Empty<object>())
-                AddTracks(x, S(x, "Code"), S(x, "Name"), S(x, "AreaId"), true);
+                AddTracks(x, S(x, "Id"), S(x, "Code"), S(x, "Name"), S(x, "AreaId"), true);
             waybillTracks = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var t in tracks)
                 if (!waybillTracks.ContainsKey(t.Track))
@@ -205,14 +218,18 @@ namespace CommsTablet.Status
                     byCode[s.Code] = s.Id;
         }
 
-        private static void AddTracks(object destination, string code, string name, string stationId, bool interchange)
+        private static void AddTracks(object destination, string id, string code, string name, string stationId, bool interchange)
         {
             foreach (var spot in (P(destination, "SpotList") as IEnumerable) ?? Array.Empty<object>())
             {
                 var track = S(spot, "RuntimeName");
-                if (string.IsNullOrEmpty(track) || tracks.Any(t => t.Track == track && t.Code == code))
+                if (string.IsNullOrEmpty(track))
                     continue;
-                tracks.Add(new LineTrack { Track = track, Code = code, Name = name, StationId = stationId, Interchange = interchange });
+                var known = tracks.FirstOrDefault(t => t.Track == track && t.Code == code);
+                if (known == null)
+                    tracks.Add(known = new LineTrack { Track = track, Code = code, Name = name, StationId = stationId, Interchange = interchange, DestId = id });
+                if (P(spot, "From") is double from && P(spot, "To") is double to)
+                    known.Spots.Add((from, to));
             }
         }
 

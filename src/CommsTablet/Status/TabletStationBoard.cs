@@ -23,6 +23,8 @@ namespace CommsTablet.Status
         private const int ChipsPerLane = (int)((ChipRight - ChipLeft + ChipStep - ChipWidth) / ChipStep);
         private const float RowStep = 62, RowHeight = 56;
         private const int RowsPerPage = 9;
+        /// <summary>The band along a chip's foot that says what its car needs.</summary>
+        private const float BandHeight = 20;
         private static readonly Rect Legend = new Rect(12, 736, 1056, 32);
         private static readonly Rect Sheet = new Rect(140, 104, 800, 664), PickerSheet = new Rect(40, 96, 1000, 672);
 
@@ -38,7 +40,7 @@ namespace CommsTablet.Status
         private static float drawnAt = float.NegativeInfinity;
         private static readonly StringBuilder words = new StringBuilder(96);
 
-        private static Look name30, laneLabel, laneSub, chipText, chipDark, rowText, rowSoft, tagText, tagDark, keyText, valueText, bandText, small22;
+        private static Look name30, laneLabel, laneSub, chipText, chipDark, rowText, rowSoft, tagText, tagDark, keyText, valueText, bandText, small22, bandLight, bandDark;
         private static Look Name30 => name30 ?? (name30 = Big.Sized(30, 18).With(TextAnchor.MiddleCenter));
         private static Look LaneLabel => laneLabel ?? (laneLabel = Text.Sized(25, 14).With(TextAnchor.MiddleLeft, true));
         private static Look LaneSub => laneSub ?? (laneSub = SoftText.Sized(20, 13));
@@ -48,6 +50,8 @@ namespace CommsTablet.Status
         private static Look RowSoft => rowSoft ?? (rowSoft = SoftText.Sized(22, 14));
         private static Look TagText => tagText ?? (tagText = Small.Sized(17, 11).With(TextAnchor.MiddleCenter, true));
         private static Look TagDark => tagDark ?? (tagDark = TagText.Tinted(Ink));
+        private static Look BandLight => bandLight ?? (bandLight = Small.Sized(16, 11).With(TextAnchor.MiddleCenter, true));
+        private static Look BandDark => bandDark ?? (bandDark = BandLight.Tinted(Ink));
         private static Look KeyText => keyText ?? (keyText = SoftText.Sized(20, 13).With(TextAnchor.MiddleLeft, true));
         private static Look ValueText => valueText ?? (valueText = Text.Sized(26, 14).With(TextAnchor.MiddleLeft, true));
         private static Look BandText => bandText ?? (bandText = Text.Sized(30, 16).With(TextAnchor.MiddleLeft, true));
@@ -143,7 +147,7 @@ namespace CommsTablet.Status
             }
 
             if (page.Shows == StationBoardPage.Kind.Board)
-                Lanes(page, board, live);
+                Lanes(page, board, line, live);
             else
                 Incoming(page, board, line, live);
 
@@ -179,7 +183,7 @@ namespace CommsTablet.Status
 
         // ---- BOARD -----------------------------------------------------------
 
-        private static void Lanes(StationBoardPage page, Board board, bool live)
+        private static void Lanes(StationBoardPage page, Board board, LineReader.Line line, bool live)
         {
             var list = page.ListPage;
             page.ListPages = StatusPages.Clamp(board.Lanes.Count, LanesPerPage, ref list);
@@ -191,14 +195,14 @@ namespace CommsTablet.Status
                 var at = page.ListPage * LanesPerPage + i;
                 if (at >= board.Lanes.Count)
                     break;
-                Lane(board.Lanes[at], board.Station.Id, new Rect(12, Top + i * LaneStep, 1056, LaneHeight), live);
+                Lane(board.Lanes[at], line, board.Station.Id, new Rect(12, Top + i * LaneStep, 1056, LaneHeight), live);
             }
             LegendRow();
             var count = board.Lanes.Count == 1 ? "1 track" : $"{board.Lanes.Count} tracks";
             Paging(page, page.ListPages > 1 ? $"{page.ListPage + 1} / {page.ListPages}  ·  {count}" : count, live);
         }
 
-        private static void Lane(Lane lane, string station, Rect r, bool live)
+        private static void Lane(Lane lane, LineReader.Line line, string station, Rect r, bool live)
         {
             Box(r, lane.Train ? CardOn : TabletSkin.Card);
             Label(new Rect(r.x + 16, r.y + 8, 214, 40), lane.Label, LaneLabel);
@@ -221,9 +225,14 @@ namespace CommsTablet.Status
                 var car = lane.Cars[from + k];
                 var chip = new Rect(ChipLeft + k * ChipStep, r.y + 12, ChipWidth, 74);
                 var need = StationBoards.NeedOf(car, station);
-                Round(chip, car.Late && need != Need.Through ? LateColor : NeedColor(need));
-                var dark = need == Need.SetOut && !car.Late;
-                Label(chip, $"<b>{Number(car.Mark)}</b>\n<size=16>{car.DestCode ?? "no bill"}</size>", dark ? ChipDark : ChipText);
+                var fill = DestColor(car, line);
+                Round(chip, fill);
+                Label(new Rect(chip.x, chip.y + 1, chip.width, chip.height - BandHeight - 1),
+                    $"<b>{Number(car.Mark)}</b>\n<size=16>{car.DestCode ?? "no bill"}</size>", DarkOn(fill) ? ChipDark : ChipText);
+                var band = new Rect(chip.x, chip.yMax - BandHeight, chip.width, BandHeight);
+                Fill(new Rect(band.x, band.y - 2, band.width, 2), Ink);
+                Round(band, car.Late && need != Need.Through ? LateColor : NeedColor(need));
+                Label(band, BandWord(need), need == Need.SetOut && !car.Late ? BandDark : BandLight);
                 if (live && Button(chip, "", Invisible))
                 {
                     card = car.Guid;
@@ -254,7 +263,7 @@ namespace CommsTablet.Status
                 Label(r, text, dark ? TagDark : TagText);
                 x += 124;
             }
-            Label(new Rect(x + 8, Legend.y, Legend.xMax - x - 8, Legend.height), "number, then where it is billed", RowSoft);
+            Label(new Rect(x + 8, Legend.y, Legend.xMax - x - 8, Legend.height), "the band; a car's color is where it is billed", RowSoft);
         }
 
         // ---- INCOMING --------------------------------------------------------
@@ -409,6 +418,38 @@ namespace CommsTablet.Status
                     return ThroughColor;
             }
         }
+
+        /// <summary>What a car needs, in the word its chip's band has room for.</summary>
+        internal static string BandWord(Need need)
+        {
+            switch (need)
+            {
+                case Need.PickUp:
+                    return "PICK UP";
+                case Need.SetOut:
+                    return "SET OUT";
+                case Need.Spotting:
+                    return "SPOT";
+                case Need.AtWork:
+                    return "WORK";
+                case Need.Left:
+                    return "LEFT";
+                case Need.Through:
+                    return "TRAIN";
+                default:
+                    return "";
+            }
+        }
+
+        /// <summary>The color of the station a car is billed to, as on the line's list; dark without a waybill.</summary>
+        internal static Color DestColor(LineCar car, LineReader.Line line)
+        {
+            var dest = car.DestStationId != null ? line.Stations.FirstOrDefault(s => s.Id == car.DestStationId) : null;
+            return dest != null ? Swatch(dest) : ThroughColor;
+        }
+
+        /// <summary>Whether dark text reads better than light on a color (by its perceived brightness).</summary>
+        internal static bool DarkOn(Color c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b > 0.5f;
 
         internal static string TagWord(Need need)
         {

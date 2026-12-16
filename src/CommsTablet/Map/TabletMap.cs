@@ -159,6 +159,25 @@ namespace CommsTablet.Map
 
         internal static int TabSetShown => tabSet;
 
+        /// <summary>
+        /// Where a page's compass rose stands on the map (its x and y from the map's
+        /// corner) when the page opens fitted, and the open part the fit keeps to,
+        /// clear of the tabs, the title, the column, and the status strip (#350).
+        /// Null if the page has no rose.
+        /// </summary>
+        internal static (Rect Rose, Rect Open, bool Moved)? CompassFittedForTest(BookletPage p)
+        {
+            if (!p.Compass.HasValue)
+                return null;
+            var v = PageView.Fit(Padded(p.Frame), FitArea, MapW, MapH, 0, 0, 3);
+            var c = p.Compass.Value;
+            var (x0, y0) = v.ToScreen(c.Left, c.Top, MapW / 2, MapH / 2);
+            var (x1, y1) = v.ToScreen(c.Right, c.Bottom, MapW / 2, MapH / 2);
+            var outside = p.CompassShift.X != 0 || p.CompassShift.Z != 0;
+            return (Rect.MinMaxRect((float)x0, (float)y0, (float)x1, (float)y1),
+                    Rect.MinMaxRect((float)FitArea.Left, (float)FitArea.Top, (float)FitArea.Right, (float)FitArea.Bottom), outside);
+        }
+
         internal static AheadGoal PickedForTest => picked;
 
         internal static bool ForAheadForTest => forAhead;
@@ -267,7 +286,7 @@ namespace CommsTablet.Map
         {
             at = page;
             var p = PageOf(book);
-            content = Padded(p.Box);
+            content = Padded(p.Frame);
             fit = PageView.Fit(content, FitArea, MapW, MapH, 0, 0, 3);
             view = fit;
             var station = StationFor(book, p);

@@ -24,15 +24,16 @@ namespace CommsTablet.Status
             var service = ServiceReader.Read(train, true);
             var unit = service.Units.Count == 0 ? null : service.Units[service.Preferred];
             var warning = ServiceRules.Worst(service.Warnings);
-            var now = ahead == null ? "—" : $"{Math.Abs(ahead.Train.Speed) * 3.6:F0} km/h";
+            var us = TabletUnits.Speed;
+            var now = ahead == null ? "—" : Core.Units.UnitFormat.SpeedText(Math.Abs(ahead.Train.Speed) * 3.6, us);
             var limit = ahead?.Profile.KmhAt(ahead.Nose) ?? 0;
-            var restriction = limit > 0 ? $"Limit {limit} km/h" : "Limit unavailable";
+            var restriction = limit > 0 ? $"Limit {Core.Units.UnitFormat.LimitText(limit, us)}" : "Limit unavailable";
             var next = "No lower limit shown";
             if (ahead != null)
                 foreach (var run in ahead.Profile.Limits)
                     if (run.From > ahead.Nose && run.Kmh < limit)
                     {
-                        next = $"{run.Kmh} km/h in {TabletAhead.Km(run.From - ahead.Nose)}";
+                        next = $"{Core.Units.UnitFormat.LimitText(run.Kmh, us)} in {TabletAhead.Km(run.From - ahead.Nose)}";
                         break;
                     }
             Tile(16, 142, 454, "SPEED", now, restriction, null, true);

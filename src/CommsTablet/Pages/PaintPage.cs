@@ -88,7 +88,7 @@ namespace CommsTablet.Pages
             var paint = Paint.Paints[tile];
             if (!Paint.InReach)
             {
-                Notice = "Too far; come within 100 m";
+                Notice = $"Too far; come within {Core.Units.UnitFormat.Length(100, TabletUnits.Lengths)}";
                 return;
             }
             Notice = Paint.Paint(paint) ? null

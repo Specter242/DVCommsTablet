@@ -67,14 +67,16 @@ the tablet just as you would the radio.
   drawing of the cars from the loco end in their jobs' colors; press a car
   for its cargo, weight, brake cylinder, hand brake, and job. CUTS shows
   each cut's job, whether it is taken, where its cars go next, and their
-  weight and length. It shows the train you are in or on, else your
+  weight and length; LINE UP routes Track Ahead there and sets the
+  switches (with the Dispatcher license). It shows the train you are in or on, else your
   last loco's, else the nearest one. With Realistic Brakes it reads that
   mod's pressures, cut-outs, and G/P setting.
   SPOT is for switching: COUPLE counts down to the next car in car lengths
   (a 40 ft car) and warns when you're too fast to couple; SPOT draws your
   train on the industry, station, or yard track it's on (or heading into)
   with the room to each end, and on a job's track shows how many of its
-  cars are on and when they're lined up.
+  cars are on and when they're lined up. Both drawings keep the loco
+  end at the left, as CARS does.
   - SERVICE shows supplies, condition, estimated range, and pre-run
     warnings. Use the arrows to check each engine. The nearest service
     stop for each supply may need switches thrown to reach it. A dash in

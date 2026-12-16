@@ -103,6 +103,18 @@ namespace CommsTablet.Core.Booklet
             Runs = runs;
             var b = schematic.Box;
             Box = new PageBox(b.Left, -b.Bottom, b.Right, -b.Top);
+            // #350: the rose stands at a corner of the booklet's page, often far
+            // from the track the map fits; it is drawn moved in, just beside
+            // the track on its own side, and fitted with it.
+            if (schematic.Compass is PageBox c && !source.IsRoute)
+            {
+                var rose = new PageBox(c.Left, -c.Bottom, c.Right, -c.Top);
+                var dx = Beside(rose.Left, rose.Right, Box.Left, Box.Right);
+                var dy = Beside(rose.Top, rose.Bottom, Box.Top, Box.Bottom);
+                CompassShift = new MapPoint(dx, dy);
+                Compass = new PageBox(rose.Left + dx, rose.Top + dy, rose.Right + dx, rose.Bottom + dy);
+            }
+            Frame = Compass.HasValue ? Box.Union(Compass.Value) : Box;
             var own = new Dictionary<int, List<BookletRun>>();
             foreach (var r in runs)
             {
@@ -147,6 +159,28 @@ namespace CommsTablet.Core.Booklet
 
         /// <summary>What its track takes on the page (y down).</summary>
         public PageBox Box { get; }
+
+        /// <summary>Its compass rose where the map draws it (y down): moved beside the track (<see cref="CompassShift"/>); null if it has none.</summary>
+        public PageBox? Compass { get; }
+
+        /// <summary>How far the map moves the rose from the booklet's place for it (y down); zero if it stays.</summary>
+        public MapPoint CompassShift { get; }
+
+        /// <summary>The gap the map leaves between the track and a rose moved beside it, in page units.</summary>
+        public const double CompassGap = 20;
+
+        /// <summary>The move along one axis bringing a span [lo, hi] to within <see cref="CompassGap"/> of the track's [boxLo, boxHi]; zero if it is already.</summary>
+        internal static double Beside(double lo, double hi, double boxLo, double boxHi)
+        {
+            if (lo > boxHi + CompassGap)
+                return boxHi + CompassGap - lo;
+            if (hi < boxLo - CompassGap)
+                return boxLo - CompassGap - hi;
+            return 0;
+        }
+
+        /// <summary>What a fitted view shows: the track and the compass rose, so no control covers the rose (#350).</summary>
+        public PageBox Frame { get; }
 
         /// <summary>A schematic point (y up) on the page (y down).</summary>
         public static MapPoint ToPage(MapPoint schematic) => new MapPoint(schematic.X, -schematic.Z);

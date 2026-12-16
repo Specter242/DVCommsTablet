@@ -64,6 +64,25 @@ namespace CommsTablet.Core.Routing
         /// <summary>Extra cost for running onto a track (an occupied track, say); infinity forbids it. Null for none.</summary>
         public Func<int, double> TrackPenalty;
 
+        /// <summary>
+        /// The extra cost, in meters, of running onto a car track
+        /// (<see cref="TrackGraph.IsSiding"/>: an industry's loading track, a
+        /// yard's storage track) in a yard the train is only passing through,
+        /// so through traffic keeps to the main line and the yards' leads. A
+        /// yard the train starts or ends in is its work, and costs nothing
+        /// extra. 0 for none.
+        /// </summary>
+        public double SidingPenalty = Router.SidingPenalty;
+
+        /// <summary>
+        /// The extra cost, in meters, of running through a whole passing
+        /// siding beside the main line (part of one, its share). 0 for none.
+        /// </summary>
+        public double PassingSidingPenalty = Router.PassingSidingPenalty;
+
+        /// <summary>The extra cost, in meters, of each double-track section's track run on the left. 0 for none.</summary>
+        public double WrongHandPenalty = Router.WrongHandPenalty;
+
         /// <summary>Whether a switch may be set to a branch (not locked under another train). Null for all.</summary>
         public Func<int, int, bool> CanSetJunction;
 
@@ -145,6 +164,24 @@ namespace CommsTablet.Core.Routing
 
         /// <summary>How many tracks back from an end the train's own cars are followed for a pull clear of a switch they stand across.</summary>
         private const int MaxUnderTrain = 64;
+
+ public const double SidingPenalty = 350;
+
+        /// <summary>
+        /// What running through a passing siding costs beyond its length
+        /// (<see cref="RouteRequest.PassingSidingPenalty"/>): more than any
+        /// main line is longer than its siding, switches counted; less than
+        /// a reversal, so it never sends a train back or far round.
+        /// </summary>
+        public const double PassingSidingPenalty = 200;
+
+        /// <summary>
+        /// What each track of a double-track section costs beyond its length
+        /// run on the left (<see cref="RouteRequest.WrongHandPenalty"/>):
+        /// enough to cross over for, and less than a reversal for the three
+        /// tracks of the longest section.
+        /// </summary>
+        public const double WrongHandPenalty = 100;
 
         /// <summary>The least track past a switch's points a train's tail is pulled onto before going back through it, m.</summary>
         private const double MinPullClear = 5;
@@ -250,7 +287,7 @@ namespace CommsTablet.Core.Routing
             var states = new Dictionary<int, NodeState>();
             var reversalRuns = new Dictionary<int, Run>();
             var runCache = new Dictionary<int, Run>();
-            var runs = new RunSearch(request, cancellationToken);
+            var runs = new RunSearch(request, graph, cancellationToken);
             var backOnto = new Run[2];
             var pullsClear = new Dictionary<int, (Run Pull, List<RoutePiece> Back, double Room)>();
             var heap = new MinHeap();
@@ -489,7 +526,7 @@ namespace CommsTablet.Core.Routing
                 {
                     if (link.NeedsJunction && request.CanSetJunction != null && !request.CanSetJunction(link.Junction, link.Branch))
                         continue;
-                    var penalty = request.TrackPenalty?.Invoke(link.Track) ?? 0;
+                    var penalty = runs.EntryCost(link.Track);
                     if (double.IsPositiveInfinity(penalty))
                         continue;
                     if (link.NeedsJunction && link.Branch > 0)
@@ -498,6 +535,8 @@ namespace CommsTablet.Core.Routing
                         penalty += request.JunctionPenalty(link.Junction, link.Branch);
                     var entry = graph.OffsetOf(link.Track, link.End);
                     var inward = link.End.DirectionInto();
+                    // Running the track through, not just pulling onto it to reverse.
+                    var through = penalty + runs.LineCost(link.Track, inward);
 
                     if (link.Track == goalTrack && (!request.GoalDirection.HasValue || request.GoalDirection.Value == inward)
                         && (!request.LastLeader.HasValue || request.LastLeader.Value == leader))
@@ -511,7 +550,7 @@ namespace CommsTablet.Core.Routing
                     }
 
                     if (blocked == null || !blocked(link.Track, 0, graph.Length(link.Track)))
-                        Relax(Node(link.Track, link.End.Other(), leader), state.Cost + graph.Length(link.Track) + Shove(leader, graph.Length(link.Track)) + penalty, node, StepKind.Traverse, default, link);
+                        Relax(Node(link.Track, link.End.Other(), leader), state.Cost + graph.Length(link.Track) + Shove(leader, graph.Length(link.Track)) + through, node, StepKind.Traverse, default, link);
 
                     if (!request.AllowReversals)
                         continue;
@@ -585,10 +624,47 @@ namespace CommsTablet.Core.Routing
             /// <summary>Set when a search gave up at its limits rather than at the end of track: what it didn't find isn't known to be missing.</summary>
             public bool CutShort;
 
-            public RunSearch(RouteRequest request, CancellationToken cancellationToken)
+            private readonly TrackGraph graph;
+            private readonly int goalTrack, trackA, trackB;
+            private readonly int goalYard, yardA, yardB;
+
+            public RunSearch(RouteRequest request, TrackGraph graph, CancellationToken cancellationToken)
             {
                 Request = request;
                 CancellationToken = cancellationToken;
+                this.graph = graph;
+                goalTrack = request.Goal.Track;
+                trackA = request.EndA.Track;
+                trackB = request.EndB.Track;
+                goalYard = graph.YardOf(goalTrack);
+                yardA = graph.YardOf(trackA);
+                yardB = graph.YardOf(trackB);
+            }
+
+            /// <summary>
+            /// The extra cost of running a track through this way: a passing
+            /// siding beside the main line, or double track on the left.
+            /// </summary>
+            public double LineCost(int track, TrackDirection direction) =>
+                Request.PassingSidingPenalty * graph.Preference.SidingShare(track)
+                + (graph.Preference.WrongHand(track, direction) ? Request.WrongHandPenalty : 0);
+
+            /// <summary>
+            /// The extra cost of running onto a track: the request's own
+            /// <see cref="RouteRequest.TrackPenalty"/>, and its
+            /// <see cref="RouteRequest.SidingPenalty"/> for a car track in a
+            /// yard the train neither starts nor ends in.
+            /// </summary>
+            public double EntryCost(int track)
+            {
+                var cost = Request.TrackPenalty?.Invoke(track) ?? 0;
+                if (Request.SidingPenalty > 0 && graph.IsSiding(track) && track != goalTrack && track != trackA && track != trackB)
+                {
+                    var yard = graph.YardOf(track);
+                    if (yard != goalYard && yard != yardA && yard != yardB)
+                        cost += Request.SidingPenalty;
+                }
+                return cost;
             }
         }
 
@@ -685,7 +761,7 @@ namespace CommsTablet.Core.Routing
             {
                 if (link.NeedsJunction && request.CanSetJunction != null && !request.CanSetJunction(link.Junction, link.Branch))
                     continue;
-                var penalty = request.TrackPenalty?.Invoke(link.Track) ?? 0;
+                var penalty = search.EntryCost(link.Track);
                 if (double.IsPositiveInfinity(penalty))
                     continue;
                 if (link.NeedsJunction && request.JunctionPenalty != null)

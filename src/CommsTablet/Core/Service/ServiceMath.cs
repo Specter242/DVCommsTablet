@@ -256,11 +256,20 @@ namespace CommsTablet.Core.Service
             return m >= 1 ? $"{h:F0} h {m:F0} min" : $"{h:F0} h";
         }
 
-        /// <summary>A distance left: "800 m", "22 km"; "—" when unknown.</summary>
-        public static string Distance(double meters)
+        /// <summary>A distance left: "800 m", "22 km", or "2,600 ft", "14 mi" (#352); "—" when unknown.</summary>
+        public static string Distance(double meters, bool us = false)
         {
             if (double.IsNaN(meters) || double.IsInfinity(meters) || meters < 0)
                 return "—";
+#if IMPERIAL_UNITS
+            if (us)
+            {
+                var miles = meters / Units.UnitFormat.MetersPerMile;
+                if (miles < 0.5)
+                    return $"{Math.Round(meters / Units.UnitFormat.MetersPerFoot / 100) * 100:F0} ft";
+                return miles < 10 ? FormattableString.Invariant($"{miles:F1} mi") : $"{Math.Round(miles):F0} mi";
+            }
+#endif
             if (meters < 1000)
                 return $"{Math.Round(meters / 50) * 50:F0} m";
             return meters < 10000 ? FormattableString.Invariant($"{meters / 1000:F1} km") : $"{Math.Round(meters / 1000):F0} km";

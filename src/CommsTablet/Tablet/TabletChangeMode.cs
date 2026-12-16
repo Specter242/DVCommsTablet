@@ -151,7 +151,7 @@ namespace CommsTablet.Tablet
                 return false;
             if (!InReach)
             {
-                Reason = "Too far; come within 100 m";
+                Reason = $"Too far; come within {Core.Units.UnitFormat.Length(100, TabletUnits.Lengths)}";
                 return false;
             }
             Last = modification;

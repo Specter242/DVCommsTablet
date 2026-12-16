@@ -211,6 +211,21 @@ namespace CommsTablet.Check
                 "Booklet: Schematic.Trace ends a spur at a dangling badge", divRun?.ToString());
             check(Near(traced.Box.Left, -100) && Near(traced.Box.Right, 0) && Near(traced.Box.Top, 25) && Near(traced.Box.Bottom, 300),
                 "Booklet: Schematic.Box encloses all traced runs", traced.Box.ToString());
+            check(traced.Compass is PageBox rose && Near(rose.Left, 175) && Near(rose.Right, 225) && Near(rose.Top, 175) && Near(rose.Bottom, 225),
+                "Booklet: Schematic.Compass is the compass rose's own place, outside the track's box (#350)", traced.Compass?.ToString());
+            // A turned rose and the office's arrow beside it: the box holds both, the rose's corners as turned.
+            var turned = Schematic.Trace(new SchematicSource("[SM-C]", "SM", "Steel Mill", "C", "YARD", "#7C8394FF", false,
+                new[] { new SchematicTile("SM-CompassOffice", 0, 0, 45, 100, 50), new SchematicTile("SM-CompassOfficeArrow", 120, 0, 0, 20, 10) },
+                Array.Empty<SchematicBadge>(), Array.Empty<SchematicSwitch>()));
+            var half = 150 * Math.Sqrt(0.5) / 2;
+            check(turned.Compass is PageBox r2 && Near(r2.Left, -half) && Near(r2.Right, 130) && Near(r2.Top, -half) && Near(r2.Bottom, half),
+                "Booklet: a turned compass rose and its office arrow are boxed whole (#350)", turned.Compass?.ToString());
+            check(Schematic.Trace(emptySrc).Compass == null, "Booklet: a page without a compass rose has none (#350)");
+            // The map draws a far rose just beside the track, on its own side; one already near stays.
+            var g = BookletPage.CompassGap;
+            check(Near(BookletPage.Beside(500, 550, 0, 300), 300 + g - 500) && Near(BookletPage.Beside(-400, -350, 0, 300), -g + 350)
+                  && Near(BookletPage.Beside(100, 150, 0, 300), 0) && Near(BookletPage.Beside(310, 360, 0, 300), 0),
+                "Booklet: a far compass rose moves in to the track's gap on its own side, a near one stays (#350)");
 
             // Mirrored diverging switch, spread switch (plain + mirrored), and far-away touch cell (> 10 units).
             var switchTiles = new[]

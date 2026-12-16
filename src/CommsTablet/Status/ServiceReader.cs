@@ -541,7 +541,7 @@ namespace CommsTablet.Status
                 }
                 u.Near.Sort((a, b) => a.What.CompareTo(b.What));
                 if (u.Near.Count == 0)
-                    u.NearWhy = $"none within {Map.ServiceStops.Reach / 1000:F0} km";
+                    u.NearWhy = $"none within {Core.Units.UnitFormat.Reach(Map.ServiceStops.Reach, TabletUnits.Lengths)}";
             }
         }
 
@@ -632,10 +632,10 @@ namespace CommsTablet.Status
                     w.Add(new ServiceWarning(Urgency.Watch, "Crown sheet hot: low water"));
                 foreach (var h in u.Heats)
                     if (h.Overheat > 0 && h.Celsius >= h.Overheat)
-                        w.Add(new ServiceWarning(Urgency.Act, $"The {h.Name} {(h.Name.EndsWith("s") ? "are" : "is")} overheating, {h.Celsius:F0} °C"));
+                        w.Add(new ServiceWarning(Urgency.Act, $"The {h.Name} {(h.Name.EndsWith("s") ? "are" : "is")} overheating, {Core.Units.UnitFormat.Temperature(h.Celsius, TabletUnits.Weights)}"));
                 foreach (var n in u.Near)
                     if (!double.IsNaN(n.ArriveWith) && n.ArriveWith <= 0.02)
-                        w.Add(new ServiceWarning(Urgency.Act, $"{Name(u, SupplyFor(n.What) ?? Supply.Fuel)} runs out before the nearest {Refills.Name(n.What).ToLowerInvariant()} ({ServiceRules.Distance(n.Meters)})"));
+                        w.Add(new ServiceWarning(Urgency.Act, $"{Name(u, SupplyFor(n.What) ?? Supply.Fuel)} runs out before the nearest {Refills.Name(n.What).ToLowerInvariant()} ({ServiceRules.Distance(n.Meters, TabletUnits.Lengths)})"));
                 if (u.Firing != null)
                 {
                     var boiler = FiringLink.Section(u.Firing, "boiler");

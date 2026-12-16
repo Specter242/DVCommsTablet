@@ -391,8 +391,9 @@ namespace CommsTablet.Core.Booklet
             public MapPoint Point;
         }
 
-        private Schematic(List<DrawnSwitch> switches, List<SchematicRun> runs, PageBox box)
+        private Schematic(List<DrawnSwitch> switches, List<SchematicRun> runs, PageBox box, PageBox? compass)
         {
+            Compass = compass;
             Switches = switches;
             Runs = runs;
             Box = box;
@@ -403,6 +404,9 @@ namespace CommsTablet.Core.Booklet
 
         /// <summary>What the page's track takes: the box around its runs, schematic units, y up.</summary>
         public PageBox Box { get; }
+
+        /// <summary>The compass rose's place (schematic coordinates, y up); null if the page has none.</summary>
+        public PageBox? Compass { get; }
 
         /// <summary>Whether a sprite is one of the track's own pieces (a straight, a switch, a capsule).</summary>
         public static bool IsTrack(string sprite) => sprite != null && Shapes.ContainsKey(sprite);
@@ -513,7 +517,28 @@ namespace CommsTablet.Core.Booklet
                     var b = new PageBox(pt.X, pt.Z, pt.X, pt.Z);
                     box = box.HasValue ? box.Value.Union(b) : b;
                 }
-            return new Schematic(switches, runs, box ?? new PageBox(0, 0, 0, 0));
+            return new Schematic(switches, runs, box ?? new PageBox(0, 0, 0, 0), CompassBox(source.Tiles));
+        }
+
+        /// <summary>
+        /// What the page's compass rose takes (its office's arrow with it), each
+        /// piece's rectangle turned as drawn; null on a page without one (#350).
+        /// </summary>
+        internal static PageBox? CompassBox(IEnumerable<SchematicTile> tiles)
+        {
+            PageBox? box = null;
+            foreach (var t in tiles)
+            {
+                if (t.Sprite == null || !t.Sprite.StartsWith("SM-Compass", StringComparison.Ordinal))
+                    continue;
+                var a = t.Rotation * Math.PI / 180;
+                double c = Math.Abs(Math.Cos(a)), s = Math.Abs(Math.Sin(a));
+                double w = Math.Abs(t.Width), h = Math.Abs(t.Height);
+                double hw = (w * c + h * s) / 2, hh = (w * s + h * c) / 2;
+                var b = new PageBox(t.X - hw, t.Y - hh, t.X + hw, t.Y + hh);
+                box = box.HasValue ? box.Value.Union(b) : b;
+            }
+            return box;
         }
 
         private static (long, long) Key(MapPoint p) => ((long)Math.Round(p.X), (long)Math.Round(p.Z));

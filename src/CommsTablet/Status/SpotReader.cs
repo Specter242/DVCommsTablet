@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CommsTablet.Core.Ahead;
+using CommsTablet.Core.Boards;
 using CommsTablet.Core.Spot;
 using CommsTablet.Core.Tracks;
 using CommsTablet.Map;
@@ -91,11 +92,15 @@ namespace CommsTablet.Status
         internal double More = double.NaN, Room = double.NaN;
         internal readonly List<SpotCar> Cars = new List<SpotCar>();
         internal double TrainLength;
+        /// <summary>How far out of the measured end the line ends, with a waybill's spot; NaN where it runs on.</summary>
+        internal double Stop = double.NaN;
+        /// <summary>The waybill spots on the track shown, in distances out of the measured end, each with its codes (#298).</summary>
+        internal readonly List<(SpotZone Zone, string Code)> Zones = new List<(SpotZone, string)>();
 
         // ---- SWITCHES (#202) ----
         /// <summary>The switches the train stands on and those within reach of either end, nearest the measured end first.</summary>
         internal readonly List<SpotSwitch> Switches = new List<SpotSwitch>();
-        /// <summary>Whether the clearance calls are for moving toward the measured end (the drawing's right).</summary>
+        /// <summary>Whether the clearance calls are for moving toward the measured end (the drawing's right, or its left when that is the first end).</summary>
         internal bool ClearTowardSpot;
         /// <summary>Whether the train stands: a switch not fouled is in the clear, a fouled one called the shorter way out.</summary>
         internal bool ClearStanding;
@@ -190,6 +195,8 @@ namespace CommsTablet.Status
             v.More = v.Room = double.NaN;
             v.Cars.Clear();
             v.TrainLength = 0;
+            v.Stop = double.NaN;
+            v.Zones.Clear();
             v.Switches.Clear();
             v.ClearTowardSpot = true;
             v.ClearStanding = false;
@@ -387,12 +394,17 @@ namespace CommsTablet.Status
                 chosen = AheadGoal.ForCars(network, fromFarthest, true);
             }
             AheadGoal goal = null;
-            if (chosen != null && (Under(network, cars, chosen.Track) > 0 || SpotLine.Find(pathFirst, chosen.Track, length, out _) || SpotLine.Find(pathLast, chosen.Track, length, out _)))
+            string billed = null;
+            var applies = chosen != null && (Under(network, cars, chosen.Track) > 0 || SpotLine.Find(pathFirst, chosen.Track, length, out _) || SpotLine.Find(pathLast, chosen.Track, length, out _));
+            // On the Murphy Branch the cars go by waybill, not by job (#298).
+            if (!applies && Waybills(network, train, v, pathFirst, pathLast, firstAt, firstOut, firstOuterFront, lastOuterFront, towardFirst, out billed))
+                return;
+            if (applies)
                 goal = chosen;
             else
             {
-                if (chosen != null)
-                    v.Aside = chosen.Name;
+                if (chosen != null || billed != null)
+                    v.Aside = chosen?.Name ?? billed;
                 var track = MostUnder(network, cars);
                 var why = "The track you are on";
                 if (track < 0)
@@ -491,6 +503,219 @@ namespace CommsTablet.Status
                     v.EntryBuffer = network.Graph.Links(goal.Track, entryEnd).Length == 0;
                 }
             }
+            MarkZones(network, v, goal.Track, pathFirst, Inward(network, train, firstAt, firstOut, SpotReach));
+        }
+
+        // ---- Waybills (#298) ---------------------------------------------------
+
+        private static TrackNetwork namesOf;
+        private static readonly Dictionary<string, int> trackByName = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>The network's track of that name, as MurphyOps names them; -1 if none.</summary>
+        private static int TrackNamed(TrackNetwork network, string name)
+        {
+            if (namesOf != network)
+            {
+                namesOf = network;
+                trackByName.Clear();
+                for (var t = 0; t < network.Tracks.Length; t++)
+                    if (network.Tracks[t] != null)
+                        trackByName[network.Tracks[t].name] = t;
+            }
+            return name != null && trackByName.TryGetValue(name, out var index) ? index : -1;
+        }
+
+        /// <summary>From the train's first end back along it, on the tracks it stands on, and on past its last end.</summary>
+        private static AheadPath Inward(TrackNetwork network, TrainView train, TrackPosition firstAt, TrackDirection firstOut, double beyond)
+        {
+            ReadUnder(network, train);
+            var length = 0.0;
+            foreach (var c in train.Cars)
+                length += c.InterCouplerDistance;
+            return AheadPath.Aligned(network.Graph, firstAt, firstOut.Reverse(), length + beyond, Along(network));
+        }
+
+        private static List<SpotStretch> Stretches(TrackNetwork network, LineTrack track, List<SpotStretch> into)
+        {
+            var index = TrackNamed(network, track.Track);
+            if (index >= 0)
+                foreach (var (from, to) in track.Spots)
+                    into.Add(new SpotStretch(index, from, to));
+            return into;
+        }
+
+        /// <summary>
+        /// The spot the train's waybill cars are billed to, where one is under
+        /// the train or ahead of one of its ends on the switches as they lie:
+        /// the one with the most cars on it, else the nearest. Fills the view
+        /// and returns true; otherwise false, with the destination of the car
+        /// farthest from the loco that is billed anywhere, if any. A car is on
+        /// its spot as MurphyOps judges it: either bogie within a stretch.
+        /// </summary>
+        private static bool Waybills(TrackNetwork network, TrainView train, SpotView v, AheadPath pathFirst, AheadPath pathLast,
+            TrackPosition firstAt, TrackDirection firstOut, bool firstOuterFront, bool lastOuterFront, double towardFirst, out string billed)
+        {
+            billed = null;
+            if (!MurphyOpsLink.TryEngine(out _, out _, out _))
+                return false;
+            var line = LineReader.Read(out _);
+            if (line == null)
+                return false;
+            var byGuid = new Dictionary<string, LineCar>(StringComparer.Ordinal);
+            foreach (var c in line.Cars)
+                if (c.Guid != null && c.DestId != null && (c.State == "Open" || c.State == "Servicing"))
+                    byGuid[c.Guid] = c;
+            // The train's cars by destination, the car farthest from the loco first.
+            var order = new List<string>();
+            var carsFor = new Dictionary<string, List<TrainCar>>(StringComparer.Ordinal);
+            for (var i = train.Cars.Count - 1; i >= 0; i--)
+            {
+                var car = train.Cars[i];
+                if (car == null || string.IsNullOrEmpty(car.CarGUID) || !byGuid.TryGetValue(car.CarGUID, out var bill))
+                    continue;
+                billed = billed ?? bill.DestCode;
+                if (!carsFor.TryGetValue(bill.DestId, out var list))
+                {
+                    carsFor[bill.DestId] = list = new List<TrainCar>();
+                    order.Add(bill.DestId);
+                }
+                list.Add(car);
+            }
+            if (order.Count == 0)
+                return false;
+
+            var inward = Inward(network, train, firstAt, firstOut, SpotReach);
+            string best = null;
+            var bestZone = default(SpotZone);
+            List<SpotStretch> bestSpots = null;
+            var bestOn = 0;
+            var bestAway = double.PositiveInfinity;
+            foreach (var dest in order)
+            {
+                var spots = new List<SpotStretch>();
+                foreach (var t in line.Tracks)
+                    if (t.DestId == dest)
+                        Stretches(network, t, spots);
+                var zones = WaybillSpot.Zones(pathFirst, inward, spots);
+                if (zones.Count == 0)
+                    continue;
+                var on = 0;
+                foreach (var car in carsFor[dest])
+                    if (OnSpot(network, car, spots))
+                        on++;
+                // Of its zones, the nearest, on the way the train moves before one behind it.
+                foreach (var zone in zones)
+                {
+                    var away = zone.Away(v.TrainLength);
+                    if (away > 0 && (towardFirst > Standing && zone.Lo <= 0 || towardFirst < -Standing && zone.Lo > 0))
+                        away += SpotReach;
+                    if (best != null && (on < bestOn || on == bestOn && away >= bestAway))
+                        continue;
+                    best = dest;
+                    bestZone = zone;
+                    bestSpots = spots;
+                    bestOn = on;
+                    bestAway = away;
+                }
+            }
+            if (best == null)
+                return false;
+
+            var cars = carsFor[best];
+            var track = -1;
+            foreach (var t in line.Tracks)
+                if (t.DestId == best && (track < 0 || Under(network, train.Cars, TrackNamed(network, t.Track)) > 0))
+                    track = TrackNamed(network, t.Track);
+            LineTrack named = null;
+            foreach (var t in line.Tracks)
+                if (t.DestId == best)
+                    named = named ?? t;
+            var goal = new AheadGoal { Track = track, Name = named.Code, Why = named.Name, Waybill = true, Cars = new List<Car>() };
+            foreach (var car in cars)
+                if (car.logicCar != null)
+                    goal.Cars.Add(car.logicCar);
+            v.Goal = goal;
+            v.Marks = true;
+            v.Reached = true;
+            v.Total = cars.Count;
+            v.On = bestOn;
+            v.Lined = v.On == v.Total;
+
+            // Measured from the end that meets it: the way the train moves, else the way its cars have still to go.
+            if (bestZone.Lo > 0)
+                v.SpotFromFirst = true;
+            else if (bestZone.Hi < -v.TrainLength)
+                v.SpotFromFirst = false;
+            else if (Math.Abs(towardFirst) > Standing)
+                v.SpotFromFirst = towardFirst > 0;
+            else
+            {
+                v.SpotFromFirst = true;
+                PlaceCars(train, v, goal, null, firstOuterFront, lastOuterFront);
+                v.SpotFromFirst = WaybillSpot.Moves(bestZone, double.NaN, JobBogies(v)).More > 0;
+                v.Cars.Clear();
+            }
+            var path = v.SpotFromFirst ? pathFirst : pathLast;
+            v.Stop = path.End == AheadEnd.DeadEnd ? path.Length : double.NaN;
+            var zoneHere = v.SpotFromFirst ? bestZone : bestZone.FromLast(v.TrainLength);
+            v.Line = new SpotLine(zoneHere.Lo, zoneHere.Hi, false);
+            PlaceCars(train, v, goal, null, firstOuterFront, lastOuterFront);
+            for (var i = 0; i < v.Cars.Count; i++)
+            {
+                // Green once the car is on its spot: one bogie is enough.
+                var sc = v.Cars[i];
+                sc.NearOn = sc.FarOn = sc.Job && OnSpot(network, train.Cars[sc.At], bestSpots);
+                v.Cars[i] = sc;
+            }
+            (v.More, v.Room) = WaybillSpot.Moves(zoneHere, v.Stop, JobBogies(v));
+            return true;
+        }
+
+        private static List<(double, double)> JobBogies(SpotView v)
+        {
+            var bogies = new List<(double, double)>();
+            foreach (var sc in v.Cars)
+                if (sc.Job)
+                    bogies.Add((sc.NearBogie, sc.FarBogie));
+            return bogies;
+        }
+
+        /// <summary>MurphyOps' own test, but for its standing still: either bogie within one of the stretches.</summary>
+        private static bool OnSpot(TrackNetwork network, TrainCar car, List<SpotStretch> spots)
+        {
+            if (car == null || car.derailed || car.Bogies == null)
+                return false;
+            foreach (var bogie in car.Bogies)
+            {
+                if (bogie == null || bogie.track == null || bogie.traveller == null || !network.TryGetTrack(bogie.track, out var track))
+                    continue;
+                foreach (var s in spots)
+                    if (s.Track == track && bogie.traveller.Span >= s.From && bogie.traveller.Span <= s.To)
+                        return true;
+            }
+            return false;
+        }
+
+        /// <summary>The waybill spots on the track shown, marked on the drawing; none off the Murphy Branch.</summary>
+        private static void MarkZones(TrackNetwork network, SpotView v, int track, AheadPath outward, AheadPath inward)
+        {
+            if (LineReader.CodesOn(network.Tracks[track].name) == null)
+                return;
+            foreach (var t in LineReader.Read(out _).Tracks)
+            {
+                if (t.Track != network.Tracks[track].name)
+                    continue;
+                foreach (var found in WaybillSpot.Zones(outward, inward, Stretches(network, t, new List<SpotStretch>())))
+                {
+                    var zone = v.SpotFromFirst ? found : found.FromLast(v.TrainLength);
+                    // Two loads spotted at one place share its mark.
+                    var same = v.Zones.FindIndex(z => Math.Abs(z.Zone.Lo - zone.Lo) < 1 && Math.Abs(z.Zone.Hi - zone.Hi) < 1);
+                    if (same >= 0)
+                        v.Zones[same] = (v.Zones[same].Zone, v.Zones[same].Code + " · " + t.Code);
+                    else
+                        v.Zones.Add((zone, t.Code));
+                }
+            }
         }
 
         /// <summary>
@@ -552,26 +777,9 @@ namespace CommsTablet.Status
         {
             var graph = network.Graph;
             var length = v.TrainLength;
-            under.Clear();
-            foreach (var car in train.Cars)
-            {
-                if (car == null || car.Bogies == null)
-                    continue;
-                foreach (var bogie in car.Bogies)
-                    if (bogie != null && bogie.track != null && network.TryGetTrack(bogie.track, out var t))
-                        under.Add(t);
-            }
-            // Along the train, the leg it stands on; elsewhere, the switch as it lies.
-            Func<int, int> along = j =>
-            {
-                var info = graph.Junction(j);
-                for (var b = 0; b < info.Branches.Length; b++)
-                    if (under.Contains(info.Branches[b].Track))
-                        return b;
-                return selected(j);
-            };
+            ReadUnder(network, train);
             var outward = AheadPath.Aligned(graph, firstAt, firstOut, SwitchReach, selected);
-            var inward = AheadPath.Aligned(graph, firstAt, firstOut.Reverse(), length + SwitchReach, along);
+            var inward = AheadPath.Aligned(graph, firstAt, firstOut.Reverse(), length + SwitchReach, Along(network));
 
             // The way the calls are made: as it moves, standing toward the measured end; in first-end terms.
             bool towardFirstEnd;
@@ -588,6 +796,35 @@ namespace CommsTablet.Status
             Add(network, v, inward, false, length);
             Add(network, v, outward, true, length);
             v.Switches.Sort((a, b) => Math.Abs(a.Points).CompareTo(Math.Abs(b.Points)));
+        }
+
+        /// <summary>The tracks the train stands on, into <see cref="under"/>.</summary>
+        private static void ReadUnder(TrackNetwork network, TrainView train)
+        {
+            under.Clear();
+            foreach (var car in train.Cars)
+            {
+                if (car == null || car.Bogies == null)
+                    continue;
+                foreach (var bogie in car.Bogies)
+                    if (bogie != null && bogie.track != null && network.TryGetTrack(bogie.track, out var t))
+                        under.Add(t);
+            }
+        }
+
+        /// <summary>Along the train, the leg it stands on (<see cref="ReadUnder"/>); elsewhere, the switch as it lies.</summary>
+        private static Func<int, int> Along(TrackNetwork network)
+        {
+            var graph = network.Graph;
+            var selected = TrainSpans.SelectedBranch(network);
+            return j =>
+            {
+                var info = graph.Junction(j);
+                for (var b = 0; b < info.Branches.Length; b++)
+                    if (under.Contains(info.Branches[b].Track))
+                        return b;
+                return selected(j);
+            };
         }
 
         /// <summary>Each switch along a path from the first end, forward (out of the train) or back (into it), in the drawing's distances.</summary>

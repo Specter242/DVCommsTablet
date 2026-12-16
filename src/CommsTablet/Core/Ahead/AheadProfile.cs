@@ -19,6 +19,24 @@ namespace CommsTablet.Core.Ahead
         public double Length => To - From;
     }
 
+    /// <summary>Speeds in mph, for a map whose limits are given in it, held here in km/h.</summary>
+    public static class SpeedUnits
+    {
+        private const double KmhPerMph = 1.609344;
+
+        /// <summary>A limit in mph as the nearest whole km/h: <see cref="Mph"/> gives the same mph back.</summary>
+        public static int Kmh(int mph) => (int)Math.Round(mph * KmhPerMph);
+
+        public static int Mph(double kmh) => (int)Math.Round(kmh / KmhPerMph);
+
+        public static string Name(bool mph) => mph ? "mph" : "km/h";
+
+        /// <summary>A speed in km/h as a number in the map's unit.</summary>
+        public static string Number(double kmh, bool mph) => mph ? Mph(kmh).ToString() : $"{kmh:F0}";
+
+        public static string Text(double kmh, bool mph) => Number(kmh, mph) + " " + Name(mph);
+    }
+
     /// <summary>A stretch under one speed limit.</summary>
     public readonly struct LimitRun
     {
@@ -63,9 +81,45 @@ namespace CommsTablet.Core.Ahead
         {
             Forward = forward;
             Backward = backward;
-            ForwardLimits = Profile(forward);
-            BackwardLimits = Profile(backward);
+            ForwardLimits = Profile(forward, false);
+            BackwardLimits = Profile(backward, false);
         }
+
+        private PostedLimits(IReadOnlyList<PostedSegment> forward, IReadOnlyList<PostedSegment> backward, bool authored)
+        {
+            Forward = forward;
+            Backward = backward;
+            Authored = authored;
+            ForwardLimits = Profile(forward, authored);
+            BackwardLimits = Profile(backward, authored);
+        }
+
+        /// <summary>
+        /// Limits a map gives a track itself (Mapify's authored speeds), in mph
+        /// each way over fractions of its length; null for a set that does not
+        /// cover the track in order.
+        /// </summary>
+        public static PostedLimits FromMap(float[] from, float[] to, int[] forwardMph, int[] reverseMph, double length)
+        {
+            if (from == null || to == null || forwardMph == null || reverseMph == null || from.Length == 0
+                || to.Length != from.Length || forwardMph.Length != from.Length || reverseMph.Length != from.Length)
+                return null;
+            var forward = new List<PostedSegment>();
+            var backward = new List<PostedSegment>();
+            var end = 0.0;
+            for (var i = 0; i < from.Length; i++)
+            {
+                if (!(Math.Abs(from[i] - end) < 1e-3) || !(to[i] > from[i]) || to[i] > 1.001f || forwardMph[i] <= 0 || reverseMph[i] <= 0)
+                    return null;
+                end = to[i];
+                forward.Add(new PostedSegment(from[i] * length, to[i] * length, SpeedUnits.Kmh(forwardMph[i])));
+                backward.Insert(0, new PostedSegment(to[i] * length, from[i] * length, SpeedUnits.Kmh(reverseMph[i])));
+            }
+            return end > 0.999 ? new PostedLimits(forward, backward, true) : null;
+        }
+
+        /// <summary>Whether the map gives them, and not the game's rules for signs: they hold as given.</summary>
+        public bool Authored { get; }
 
         public IReadOnlyList<PostedSegment> Forward { get; }
 
@@ -75,12 +129,12 @@ namespace CommsTablet.Core.Ahead
 
         public SpeedLimitProfile BackwardLimits { get; }
 
-        private static SpeedLimitProfile Profile(IReadOnlyList<PostedSegment> segments)
+        private static SpeedLimitProfile Profile(IReadOnlyList<PostedSegment> segments, bool asGiven)
         {
             var kmh = new double[segments.Count];
             for (var i = 0; i < kmh.Length; i++)
                 kmh[i] = segments[i].Kmh;
-            for (var i = 0; i + 1 < kmh.Length; i++)
+            for (var i = 0; i + 1 < kmh.Length && !asGiven; i++)
             {
                 if (kmh[i] > kmh[i + 1] && segments[i].Length <= ShortBeforeLower)
                     kmh[i] = kmh[i + 1];
@@ -153,6 +207,16 @@ namespace CommsTablet.Core.Ahead
 
         /// <summary>Whether the posted limits are in.</summary>
         public bool Posted => posted != null;
+
+        /// <summary>Whether the limits are the map's own.</summary>
+        public bool Authored => posted != null && posted.Authored;
+
+        /// <summary>
+        /// Whether the track is a switch's straight leg. A map's limit for a
+        /// switch is for going through it to the side (one number for both
+        /// legs): straight over, the line's own limit holds.
+        /// </summary>
+        public bool StraightLeg { get; set; }
 
         /// <summary>The limits a train meets running this way along the track, by offset from Start.</summary>
         public SpeedLimitProfile LimitsFor(bool forward) => posted == null ? Limits : forward ? posted.ForwardLimits : posted.BackwardLimits;
@@ -267,6 +331,15 @@ namespace CommsTablet.Core.Ahead
                     continue;
                 var shape = shapes(leg.Track);
                 profile.AddGrades(leg, shape);
+                if (shape.Authored)
+                {
+                    // The map's limits are the whole rule: no slowing before a switch or an end of its own.
+                    if (shape.StraightLeg && LineKmh(path, shapes, i) is int line)
+                        profile.AddLimit(leg.Start, leg.End, line);
+                    else
+                        profile.AddLimits(leg, shape, int.MaxValue);
+                    continue;
+                }
                 var dead = i == path.Legs.Count - 1 && path.End == AheadEnd.DeadEnd;
                 profile.AddLimits(leg, shape, dead ? BeforeEndKmh : leg.EndsAtSwitch ? BeforeSwitchKmh : int.MaxValue);
             }
@@ -351,6 +424,45 @@ namespace CommsTablet.Core.Ahead
                 }
             }
             grades.Add(run);
+        }
+
+        /// <summary>
+        /// The limit straight over a switch: the lower of the line's on either
+        /// side, past any other switches' straight legs; never under the leg's
+        /// own. Null where the line on neither side has the map's limits.
+        /// </summary>
+        private static int? LineKmh(AheadPath path, Func<int, TrackShape> shapes, int at)
+        {
+            int? lowest = null;
+            foreach (var step in new[] { -1, 1 })
+            {
+                for (var i = at + step; i >= 0 && i < path.Legs.Count; i += step)
+                {
+                    var leg = path.Legs[i];
+                    var shape = shapes(leg.Track);
+                    if (leg.Length <= 0 || shape.StraightLeg)
+                        continue;
+                    if (shape.Authored)
+                    {
+                        // Just inside the end toward the switch.
+                        var inside = Math.Min(0.1, leg.Length / 2);
+                        var kmh = KmhOn(shape, leg, step < 0 ? leg.End - inside : leg.Start + inside);
+                        lowest = lowest.HasValue ? Math.Min(lowest.Value, kmh) : kmh;
+                    }
+                    break;
+                }
+            }
+            return lowest.HasValue ? Math.Max(lowest.Value, KmhOn(shapes(path.Legs[at].Track), path.Legs[at], path.Legs[at].Start)) : (int?)null;
+        }
+
+        private static int KmhOn(TrackShape shape, AheadLeg leg, double distance)
+        {
+            var limits = shape.LimitsFor(leg.RunsForward);
+            var offset = leg.OffsetAt(distance);
+            var i = 0;
+            while (i + 1 < limits.Count && limits.OffsetAt(i + 1) <= offset)
+                i++;
+            return (int)Math.Round(limits.SpeedAt(i) * 3.6);
         }
 
         private void AddLimits(AheadLeg leg, TrackShape shape, int approachKmh)

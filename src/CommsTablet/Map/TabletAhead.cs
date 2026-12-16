@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using CommsTablet.Core.Ahead;
 using CommsTablet.Core.Tracks;
+using CommsTablet.Core.Units;
 using CommsTablet.Pages;
 using CommsTablet.Tablet;
 using UnityEngine;
@@ -20,12 +21,21 @@ namespace CommsTablet.Map
         private const double Beyond = 1500;
         private const double LongestView = 10000;
 
-        private static readonly int[] Ranges = { 2, 5, 10 };
 
         private static readonly Color32 Clear = new Color32(0, 0, 0, 0), Well = C(0x0b0a09), Rule = C(0x3a3027), Up = C(0xD4A537), Down = C(0x4F9FDC), Level = C(0x6f675b),
             LimitOff = C(0x26211b), LimitLow = C(0x4a3a1c), BrassEdge = C(0xc9a24a), Train = C(0xe0bf6a), Dark = C(0x100e0c), Through = C(0x9BD65F), Dimmed = C(0x8f8574), Against = C(0xD9452C);
 
-        private static int range = 5;
+        /// <summary>The chart's span: 2, 5 or 10 km (<see cref="UnitFormat.RangeMeters"/>).</summary>
+        private static int range = 1;
+
+#if IMPERIAL_UNITS
+        /// <summary>The units of this pass (#352), read once at its start.</summary>
+        private static UnitSet units;
+        private static bool SpeedUs => units.Speed;
+        private static bool LengthsUs => units.Lengths;
+#else
+        private const bool SpeedUs = false, LengthsUs = false;
+#endif
         private static bool showAligned;
         private static Texture2D texture;
         private static Color32[] pixels;
@@ -128,6 +138,7 @@ namespace CommsTablet.Map
             showAligned = false;
             notice = null;
             noticeUntil = 0;
+            lineUp = null;
             yardNames.Clear();
             AheadTrain.Forget();
             AheadRoute.Forget();
@@ -313,7 +324,8 @@ namespace CommsTablet.Map
             return name;
         }
 
-        internal static string Km(double meters) => meters < 50 ? $"{Math.Max(0, meters):F0} m" : meters < 950 ? $"{Math.Round(meters / 10) * 10:F0} m" : $"{meters / 1000:F1} km";
+        /// <summary>A distance ahead in the units shown (#352).</summary>
+        internal static string Km(double meters) => UnitFormat.Distance(meters, TabletUnits.Lengths);
 
         private static string Clock(double seconds)
         {
@@ -327,7 +339,11 @@ namespace CommsTablet.Map
 
         internal static void Draw(AheadPage owner)
         {
+#if IMPERIAL_UNITS
+            units = TabletUnits.Now;
+#endif
             view = Read();
+            LineUpWhenRouted(owner, view);
             DestinationRow(owner, view);
             if (view == null)
             {
@@ -339,7 +355,7 @@ namespace CommsTablet.Map
             }
             Controls();
             Summary(view);
-            var span = range * 1000.0;
+            var span = UnitFormat.RangeMeters(range, LengthsUs);
             var back = span * 0.044;
             var start = view.Nose - back;
             var total = span + back;
@@ -433,6 +449,55 @@ namespace CommsTablet.Map
 
         private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 
+        // ---- LINE UP (#338) ------------------------------------------------
+
+        /// <summary>How long LINE UP waits for its route before saying there is none, in seconds.</summary>
+        private const float LineUpSeconds = 20;
+
+        private static AheadGoal lineUp;
+        private static float lineUpUntil;
+
+ internal static void LineUp(AheadGoal goal)
+        {
+            if (goal == null)
+                return;
+            AheadRoute.Destination = goal;
+            showAligned = false;
+            lineUp = goal;
+            lineUpUntil = Time.unscaledTime + LineUpSeconds;
+            notice = $"Lining up for {goal.Name}…";
+            noticeUntil = lineUpUntil;
+            // No Changed() here: it is called from another page's pass (CUTS), which then opens Track Ahead.
+        }
+
+        private static void LineUpWhenRouted(AheadPage owner, View v)
+        {
+            if (lineUp == null)
+                return;
+            var wanted = AheadRoute.Destination;
+            if (wanted == null || !wanted.SameAs(lineUp))
+            {
+                // Cleared, replaced, or reached: nothing left to line up.
+                lineUp = null;
+                return;
+            }
+            if (v != null && v.Routed && v.Goal != null && v.Goal.SameAs(lineUp) && AheadRoute.Stable)
+            {
+                notice = SetSwitches(v, owner.Where);
+                noticeUntil = Time.unscaledTime + NoticeSeconds;
+                lineUp = null;
+                Changed();
+                return;
+            }
+            if (Time.unscaledTime > lineUpUntil)
+            {
+                notice = $"No route to {lineUp.Name} to line up" + (AheadRoute.Note != null ? $": {AheadRoute.Note}" : "");
+                noticeUntil = Time.unscaledTime + NoticeSeconds;
+                lineUp = null;
+                Changed();
+            }
+        }
+
         private static void Controls()
         {
             // Beside it, the one that fits: back to the route, or dropping the destination the player picked.
@@ -460,11 +525,10 @@ namespace CommsTablet.Map
                     Changed();
                 }
             }
-            Label(new Rect(760, 84, 36, 56), "km", Soft22);
-            for (var i = 0; i < Ranges.Length; i++)
+            Label(new Rect(760, 84, 36, 56), UnitFormat.RangeUnit(LengthsUs), Soft22);
+            for (var r = 0; r < UnitFormat.RangeCount; r++)
             {
-                var r = Ranges[i];
-                if (Button(new Rect(800 + i * 90, 84, 84, 56), r.ToString(), r == range ? PlateOn : Plate))
+                if (Button(new Rect(800 + r * 90, 84, 84, 56), UnitFormat.RangeLabel(r, LengthsUs), r == range ? PlateOn : Plate))
                 {
                     range = r;
                     Changed();
@@ -491,11 +555,11 @@ namespace CommsTablet.Map
 
         private static void Summary(View v)
         {
-            Stat(16, 66, "NOW", 146, $"{Math.Abs(v.Train.Speed) * 3.6:F0} km/h");
+            Stat(16, 66, "NOW", 146, UnitFormat.SpeedText(Math.Abs(v.Train.Speed) * 3.6, SpeedUs));
             Stat(232, 92, "GRADE", 126, Percent(v.Profile.GradeAt(v.Nose)) + " %");
             // ROUTE takes this place while the aligned tracks are shown instead of a route.
             if (!showAligned || v.Goal == null)
-                Stat(456, 84, "TRAIN", 96, v.Train.Length >= 950 ? $"{v.Train.Length / 1000:F1} km" : $"{v.Train.Length:F0} m");
+                Stat(456, 84, "TRAIN", 96, UnitFormat.LongLength(v.Train.Length, LengthsUs));
         }
 
         private static void Stat(float x, float labelWidth, string label, float valueWidth, string value)
@@ -545,7 +609,7 @@ namespace CommsTablet.Map
                 case DrivingAction.Reverse: action = "Reverse"; break;
                 case DrivingAction.Stop: action = "Stop at " + v.Goal.Name; break;
                 case DrivingAction.TrackEnd: action = "End of track"; break;
-                case DrivingAction.Slow: action = $"Slow to {next.Kmh} km/h"; break;
+                case DrivingAction.Slow: action = $"Slow to {UnitFormat.LimitText(next.Kmh, TabletUnits.Speed)}"; break;
                 case DrivingAction.StandingCars: action = "Standing cars"; break;
                 case DrivingAction.SetSwitch:
                     var side = Side(v, next.Switch.Junction, next.Switch.Branch);
@@ -563,7 +627,7 @@ namespace CommsTablet.Map
             if (!v.Spare.HasValue)
                 return v.Goal.Why;
             var spare = v.Spare.Value;
-            return spare < 0 ? $"Short by {Math.Ceiling(-spare):F0} m" : $"{Math.Floor(spare):F0} m spare";
+            return spare < 0 ? $"Short by {UnitFormat.Short(-spare, TabletUnits.Lengths)}" : $"{UnitFormat.Spare(spare, TabletUnits.Lengths)} spare";
         }
 
         // ---- The list ------------------------------------------------------
@@ -633,14 +697,14 @@ namespace CommsTablet.Map
                     case WaypointKind.LowerLimit:
                         lamp = (Color)BrassEdge;
                         mark = "▼";
-                        title = $"Slow to {w.Kmh} km/h";
+                        title = $"Slow to {UnitFormat.LimitText(w.Kmh, TabletUnits.Speed)}";
                         note = "Speed limit";
                         break;
                     case WaypointKind.Grade:
                         lamp = w.Percent > 0 ? (Color)Up : Down;
                         mark = w.Percent > 0 ? "▲" : "▼";
                         title = (w.Percent > 0 ? "Climb " : "Descent ") + Percent(w.Percent) + " %";
-                        note = $"{Math.Round(w.Length / 10) * 10:F0} m long";
+                        note = $"{UnitFormat.Tens(w.Length, TabletUnits.Lengths)} long";
                         break;
                     case WaypointKind.Yard:
                         lamp = Brass2;
@@ -735,7 +799,7 @@ namespace CommsTablet.Map
             Label(new Rect(ChartX + Mathf.Max(34, noseX) - 34, ChartY + HeightY(v.Profile.HeightAt(v.Nose), low, scale) - 36, 68, 24), "TRAIN", TrainWord);
 
             // Limits, on the blocks wide enough.
-            Label(new Rect(ChartX + Pad, ChartY + LimitTop - 26, 200, 24), "LIMIT km/h", Heading21);
+            Label(new Rect(ChartX + Pad, ChartY + LimitTop - 26, 200, 24), SpeedUs ? "LIMIT mph" : "LIMIT km/h", Heading21);
             foreach (var r in v.Profile.Limits)
             {
                 if (r.To <= start || r.From >= end)
@@ -743,7 +807,7 @@ namespace CommsTablet.Map
                 var left = XOf(Math.Max(r.From, start), start, total);
                 var right = XOf(Math.Min(r.To, end), start, total);
                 if (right - left >= 42)
-                    Label(new Rect(ChartX + left, ChartY + LimitTop, right - left, LimitBottom - LimitTop), r.Kmh.ToString(), Limit23);
+                    Label(new Rect(ChartX + left, ChartY + LimitTop, right - left, LimitBottom - LimitTop), UnitFormat.Limit(r.Kmh, SpeedUs).ToString(), Limit23);
             }
 
             // The switches to mind by name, and the axis.
@@ -760,11 +824,11 @@ namespace CommsTablet.Map
                 Label(new Rect(ChartX + at - 62, ChartY + LimitBottom + 4, 124, 24), SwitchName(v.Network, s), Bold21);
             }
             ProfileWords(v, start, total, low, scale);
-            var tick = range == 2 ? 500 : range == 5 ? 1000 : 2000;
-            for (var m = 0; m <= span + 1; m += tick)
+            var tick = UnitFormat.TickMeters(range, LengthsUs);
+            for (var k = 0; k * tick <= span + 1; k++)
             {
-                var at = XOf(v.Nose + m, start, total);
-                var text = m == 0 ? "0" : m % 1000 == 0 ? $"{m / 1000} km" : $"{m / 1000.0:F1}";
+                var at = XOf(v.Nose + k * tick, start, total);
+                var text = UnitFormat.TickLabel(k, range, LengthsUs);
                 Label(new Rect(ChartX + Mathf.Clamp(at, 40, ChartW - 40) - 40, ChartY + TickBottom, 80, 22), text, Centered(Small21));
             }
         }
@@ -817,7 +881,7 @@ namespace CommsTablet.Map
                     if (stops[i].X >= r.x - 2 && stops[i].X <= r.xMax + 2)
                         r.x = stops[i].X - 8 - r.width;
                 if (r.x >= 4 && !taken.Exists(o => o.Overlaps(r)))
-                    Label(new Rect(ChartX + r.x, ChartY + r.y, r.width, r.height), $"{m:F0} m", HeightWord);
+                    Label(new Rect(ChartX + r.x, ChartY + r.y, r.width, r.height), UnitFormat.Elevation(m, LengthsUs), HeightWord);
             }
         }
 
@@ -844,12 +908,7 @@ namespace CommsTablet.Map
             return marks;
         }
 
-        private static IEnumerable<double> Rules(double low, double high)
-        {
-            var step = Math.Max(5, Math.Ceiling((high - low) / 2 / 5) * 5);
-            for (var m = Math.Ceiling(low / step) * step; m <= high; m += step)
-                yield return m;
-        }
+        private static IEnumerable<double> Rules(double low, double high) => UnitFormat.Rules(low, high, LengthsUs);
 
         // ---- The picture ------------------------------------------------------
 
@@ -859,6 +918,9 @@ namespace CommsTablet.Map
             {
                 var h = 17;
                 h = h * 31 + range;
+#if IMPERIAL_UNITS
+                h = h * 31 + units.GetHashCode();
+#endif
                 h = h * 31 + v.Train.Rear.Track;
                 h = h * 31 + (int)Math.Round(v.Train.Rear.Offset);
                 h = h * 31 + (int)v.Train.Toward;
@@ -1009,9 +1071,10 @@ namespace CommsTablet.Map
                 Arrow(x, SwitchLine, Side(v, s.Junction, v.Network.Junctions[s.Junction].selectedBranch), Math.Min(9, radius / 2));
             }
 
-            for (var m = 0; m <= range * 1000 + 1; m += range == 2 ? 500 : range == 5 ? 1000 : 2000)
+            var step = UnitFormat.TickMeters(range, LengthsUs);
+            for (var k = 0; k * step <= UnitFormat.RangeMeters(range, LengthsUs) + 1; k++)
             {
-                var x = (int)XOf(v.Nose + m, start, total);
+                var x = (int)XOf(v.Nose + k * step, start, total);
                 if (x >= 0 && x < ChartW)
                     Column(x, TickTop, TickBottom, Dimmed);
             }
@@ -1076,7 +1139,8 @@ namespace CommsTablet.Map
 
         internal static View ReadForTest() => Read();
 
-        internal static int RangeForTest => range;
+        /// <summary>The span shown in kilometers, metric (2, 5, 10).</summary>
+        internal static int RangeForTest => new[] { 2, 5, 10 }[range];
 
         internal static List<AheadWaypoint> RowsForTest(View v) => RowsFor(v);
 

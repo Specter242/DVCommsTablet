@@ -35,6 +35,8 @@ namespace CommsTablet.Map
         private readonly bool[] readFailed;
         private readonly PostedLimits[] posted;
         private readonly bool[] sent;
+        /// <summary>The legs the line runs on over each switch, on a map with its own limits; null on others.</summary>
+        private readonly bool[] running;
         private readonly List<int> wanted = new List<int>();
         private readonly List<int> toRead = new List<int>();
         private bool filling, reading;
@@ -73,7 +75,26 @@ namespace CommsTablet.Map
             readFailed = new bool[shapes.Length];
             posted = new PostedLimits[shapes.Length];
             sent = new bool[shapes.Length];
+            // A custom map's own limits stand in place of the game's rules on the tracks it gives them for (#299).
+            var authored = AuthoredSpeeds.Read(network);
+            for (var t = 0; authored != null && t < authored.Length; t++)
+            {
+                if (authored[t] == null)
+                    continue;
+                posted[t] = authored[t];
+                sent[t] = true;
+                AuthoredCount++;
+            }
+            PostedCount = AuthoredCount;
+            if (AuthoredCount == 0)
+                return;
+            running = RunningLegs.Find(network.Graph, posted, TurnOf);
+            Main.Mod?.Logger.Log($"Track Ahead reads the map's own speed limits on {AuthoredCount} of {shapes.Length} tracks, in mph");
         }
+
+        /// <summary>How many tracks have limits the map gives itself.</summary>
+        internal int AuthoredCount { get; }
+
 
         public TrackShape this[int track] => shapes[track] ?? (shapes[track] = Read(track));
 
@@ -311,6 +332,18 @@ namespace CommsTablet.Map
             return false;
         }
 
+        /// <summary>How far a track turns from end to end, in radians.</summary>
+        private double TurnOf(int index)
+        {
+            var points = network.Tracks[index] != null ? network.Tracks[index].GetKinkedPointSet()?.points : null;
+            if (points == null || points.Length < 3)
+                return 0;
+            var a = (Vector3)(points[1].position - points[0].position);
+            var b = (Vector3)(points[points.Length - 1].position - points[points.Length - 2].position);
+            a.y = b.y = 0;
+            return Vector3.Angle(a, b) * Mathf.Deg2Rad;
+        }
+
         private TrackShape Read(int index)
         {
             var track = network.Tracks[index];
@@ -331,6 +364,7 @@ namespace CommsTablet.Map
                 places[i] = new MapPoint(points[i].position.x, points[i].position.z);
             }
             var shape = TrackShape.From(offsets, heights, places, YardOf(track.name));
+            shape.StraightLeg = running != null && running[index];
             if (posted[index] != null)
                 shape.SetPosted(posted[index]);
             ShapesRead++;

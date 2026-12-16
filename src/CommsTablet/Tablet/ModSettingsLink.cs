@@ -391,7 +391,11 @@ namespace CommsTablet.Tablet
                 }
             }
             if (Main.Mod != null)
+#if IMPERIAL_UNITS
+                found.Add(new OwnerMod(Main.Mod, Main.Settings != null ? () => Main.Settings : (Func<UnityModManager.ModSettings>)null, ModActions.Own()));
+#else
                 found.Add(new OwnerMod(Main.Mod, null, ModActions.Own()));
+#endif
             found = Ordered(found, m => m.Id, m => m.Name).ToList();
             Main.Mod?.Logger.Log("Settings app: " + string.Join(", ", found.Select(m => m.Name + (m.Actions != null ? " (with Equipment)" : "")))
                                  + (PassedOver.Count > 0 ? "; left out " + string.Join(", ", PassedOver) : ""));

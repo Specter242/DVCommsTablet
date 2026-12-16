@@ -59,6 +59,8 @@ namespace CommsTablet.Status
         internal static float OverviewRightForTest => StripLeft + StripWidth;
         internal static Rect NextPlateForTest => Next;
         internal static Rect PrevPlateForTest => Prev;
+        /// <summary>The LINE UP plate of the cut <paramref name="onPage"/>th on the CUTS page shown (#338).</summary>
+        internal static Rect LineUpPlateForTest(int onPage) => new Rect(Left + Width - 152, CutsTop + onPage * CutStep + 10, 140, 56);
 #endif
 
         /// <summary>At unload: every car is gone.</summary>
@@ -153,7 +155,7 @@ namespace CommsTablet.Status
                     where = "Your last loco's train; you are off it";
                     break;
                 default:
-                    where = $"The nearest train, {v.Distance:F0} m away";
+                    where = $"The nearest train, {Core.Units.UnitFormat.Length(v.Distance, TabletUnits.Lengths)} away";
                     break;
             }
             var name = v.Lead != null ? $"<b>{lead.Id}</b>  {Tint(lead.Type, Soft)}" : $"<b>{lead.Id}</b>  {Tint("no loco", Soft)}";
@@ -187,7 +189,7 @@ namespace CommsTablet.Status
         internal static (string readings, string units) PipeReadings(ConsistSummary s)
         {
             string Value(double reading, BrakeUnit unit) => double.IsNaN(reading) ? "—" : Pressure(reading, unit);
-            string Unit(BrakeUnit unit) => unit == BrakeUnit.InchesHg ? "in Hg" : "bar";
+            string Unit(BrakeUnit unit) => unit == BrakeUnit.InchesHg ? "in Hg" : Core.Units.UnitFormat.PressureUnit(TabletUnits.Weights);
             var head = Value(s.HeadPipe, s.HeadUnit);
             var units = Unit(s.HeadUnit);
             if (s.Cars <= 1)
@@ -680,7 +682,7 @@ namespace CommsTablet.Status
             var notes = Notes(car);
             Pair(l, y + PairHeight * 4, "NOTES", notes.Length > 0 ? notes : Tint("—", Dim));
 
-            var unit = car.Unit == BrakeUnit.InchesHg ? " in" : " bar";
+            var unit = car.Unit == BrakeUnit.InchesHg ? " in" : " " + Core.Units.UnitFormat.PressureUnit(TabletUnits.Weights);
             BrakePair(r, y, car, unit);
             string hand;
             if (BrakeRules.HandbrakeApplied(car))
@@ -783,15 +785,24 @@ namespace CommsTablet.Status
                 var index = page.ListPage * CutsPerPage + i;
                 if (index >= v.Cuts.Count)
                     break;
-                CutCard(v.Cuts[index], new Rect(Left, CutsTop + i * CutStep, Width, CutHeight));
+                CutCard(page, v, v.Cuts[index], new Rect(Left, CutsTop + i * CutStep, Width, CutHeight));
             }
             var count = Count(v.Cuts.Count, "cut", "cuts");
             Paging(page, page.ListPages > 1 ? $"Page {page.ListPage + 1} of {page.ListPages}   ·   {count}, from the loco end" : $"{count}, from the loco end");
         }
 
-        private static void CutCard(Cut cut, Rect r)
+        private static void CutCard(TrainStatusPage page, TrainView v, Cut cut, Rect r)
         {
             Box(r, TabletSkin.Card);
+            // #338: a job's cut lines the route up to where its cars go next, in one press.
+            var goal = LineUpGoal(v, cut);
+            var button = goal != null ? 156f : 0f;
+            if (goal != null && Button(new Rect(r.xMax - 152, r.y + 10, 140, 56), "LINE UP", Plate))
+            {
+                Map.TabletAhead.LineUp(goal);
+                page.Open(null);
+            }
+            r.width -= button;
             Fill(new Rect(r.x + 3, r.y + 3, 10, r.height - 6), KindColor(cut));
             words.Length = 0;
             words.Append("<b>").Append(CutName(cut)).Append("</b>");
@@ -813,6 +824,24 @@ namespace CommsTablet.Status
             words.Append(Tint("  ·  ", Dim)).Append(Meters(cut.Length));
             Label(new Rect(r.x + 28, r.y + 40, r.width - 42, 32), words.ToString(), RowText);
         }
+
+        /// <summary>
+        /// The goal a job's cut moves to next, which LINE UP routes Track Ahead
+        /// to and sets the switches for (#338); null for a cut with nothing to
+        /// move, or a train Track Ahead doesn't follow (one the player only stands by).
+        /// </summary>
+        private static Map.AheadGoal LineUpGoal(TrainView v, Cut cut)
+        {
+            var network = Map.MapWorld.Network;
+            if (cut.JobId == null || network == null || v.Where == TrainWhere.Nearby || cut.First < 0 || cut.Last >= v.Cars.Count)
+                return null;
+            lineUpCars.Clear();
+            for (var i = cut.First; i <= cut.Last; i++)
+                lineUpCars.Add(v.Cars[i]);
+            return Map.AheadGoal.ForCars(network, lineUpCars);
+        }
+
+        private static readonly List<TrainCar> lineUpCars = new List<TrainCar>();
 
         // ---- Shared ----------------------------------------------------------
 
@@ -889,15 +918,14 @@ namespace CommsTablet.Status
             }
         }
 
-        private static string Tonnes(double kg)
-        {
-            var t = kg / 1000.0;
-            return t < 10 ? $"{t:F1} t" : $"{t:F0} t";
-        }
+        /// <summary>A weight in tonnes, or US short tons (#352).</summary>
+        private static string Tonnes(double kg) => Core.Units.UnitFormat.Mass(kg, TabletUnits.Weights);
 
-        private static string Meters(double m) => m >= 1000 ? $"{m / 1000:F2} km" : $"{m:F0} m";
+        private static string Meters(double m) =>
+            TabletUnits.Lengths ? Core.Units.UnitFormat.LongLength(m, true, "F2") : m >= 1000 ? $"{m / 1000:F2} km" : $"{m:F0} m";
 
-        private static string Pressure(double value, BrakeUnit unit) => unit == BrakeUnit.InchesHg ? $"{Math.Max(0, value):F0}" : $"{Math.Max(0, value):F1}";
+        /// <summary>A brake reading: inches of mercury whole, air in bar to a tenth or psi whole (#352).</summary>
+        private static string Pressure(double value, BrakeUnit unit) => unit == BrakeUnit.InchesHg ? $"{Math.Max(0, value):F0}" : Core.Units.UnitFormat.Pressure(Math.Max(0, value), TabletUnits.Weights);
 
         private static string Percent(double fraction) => $"{Math.Floor(fraction * 100):F0}%";
 

@@ -267,6 +267,7 @@ namespace CommsTablet.Check
                 string.Join(" ", flat.Grades.Select(r => $"{r.From:F0}-{r.To:F0}:{r.Percent:F2}")));
 
             var posted = Straight(1000, d => 0);
+            MapLimits();
             posted.SetPosted(new PostedLimits(new[] { new PostedSegment(0, 500, 100), new PostedSegment(500, 650, 80), new PostedSegment(650, 1000, 40) },
                 new[] { new PostedSegment(1000, 400, 70), new PostedSegment(400, 0, 30) }));
             check(posted.Posted && Near(posted.LimitsFor(true).LimitAt(100) * 3.6, 100, 0.01) && Near(posted.LimitsFor(true).LimitAt(600) * 3.6, 40, 0.01) && Near(posted.LimitsFor(true).LimitAt(800) * 3.6, 40, 0.01),
@@ -1071,6 +1072,61 @@ namespace CommsTablet.Check
             worker.Stop();
             worker.Add(4, Circle(300, 1200), 1200);
             check(worker.Unfinished == 0 && !worker.TryTake(out _), "Sign limit worker: once stopped it takes nothing more");
+        }
+
+        /// <summary>#299: a map's own limits (Mapify's authored speeds) hold as given, in mph each way.</summary>
+        private static void MapLimits()
+        {
+            for (var mph = 1; mph <= 99; mph++)
+                if (SpeedUnits.Mph(SpeedUnits.Kmh(mph)) != mph)
+                    check(false, "a limit in mph comes back the same", mph.ToString());
+            check(SpeedUnits.Text(SpeedUnits.Kmh(45), true) == "45 mph" && SpeedUnits.Text(72, false) == "72 km/h", "a speed is named in the map's unit");
+
+            PostedLimits Flat(int mph, double length) => PostedLimits.FromMap(new[] { 0f }, new[] { 1f }, new[] { mph }, new[] { mph }, length);
+            TrackShape Shape(double length, PostedLimits limits, bool straight = false)
+            {
+                var shape = TrackShape.From(new[] { 0, length }, new[] { 0.0, 0 }, new[] { new MapPoint(0, 0), new MapPoint(length, 0) }, null);
+                if (limits != null)
+                    shape.SetPosted(limits);
+                shape.StraightLeg = straight;
+                return shape;
+            }
+
+            // A main of 45 with 100 m at 30 before a switch, the switch's two legs at 10, a main of 45 and a siding at 10.
+            var g = new TrackGraphBuilder();
+            var main = g.AddTrack(1000, new MapPoint(0, 0), new MapPoint(1000, 0));
+            var through = g.AddTrack(40, new MapPoint(1000, 0), new MapPoint(1040, 0));
+            var aside = g.AddTrack(40, new MapPoint(1000, 0), new MapPoint(1040, 5));
+            var on = g.AddTrack(800, new MapPoint(1040, 0), new MapPoint(1840, 0));
+            var siding = g.AddTrack(200, new MapPoint(1040, 5), new MapPoint(1240, 5));
+            g.AddJunction(main, TrackEnd.End, new[] { (through, TrackEnd.Start), (aside, TrackEnd.Start) }, new MapPoint(1000, 0));
+            g.Join(through, TrackEnd.End, on, TrackEnd.Start);
+            g.Join(aside, TrackEnd.End, siding, TrackEnd.Start);
+            var graph = g.Build();
+            var shapes = new[]
+            {
+                Shape(1000, PostedLimits.FromMap(new[] { 0f, 0.5f, 0.6f }, new[] { 0.5f, 0.6f, 1f }, new[] { 45, 30, 45 }, new[] { 45, 25, 45 }, 1000)),
+                Shape(40, Flat(10, 40), true), Shape(40, Flat(10, 40)), Shape(800, Flat(40, 800)), Shape(200, Flat(10, 200)),
+            };
+            string Run(AheadPath path) => string.Join(" ", AheadProfile.Build(path, t => shapes[t]).Limits.Select(l => $"{l.From:F0}-{l.To:F0}:{SpeedUnits.Mph(l.Kmh)}"));
+            var straight = Run(AheadPath.Aligned(graph, new TrackPosition(main, 0), TrackDirection.Forward, 5000, _ => 0));
+            check(straight == "0-500:45 500-600:30 600-1000:45 1000-1840:40", "the map's limits hold up to a switch and to the end, and straight over it the line's own", straight);
+            var diverging = Run(AheadPath.Aligned(graph, new TrackPosition(main, 0), TrackDirection.Forward, 5000, _ => 1));
+            check(diverging == "0-500:45 500-600:30 600-1000:45 1000-1240:10", "to the side, the switch's limit and the siding's", diverging);
+            var back = Run(AheadPath.Aligned(graph, new TrackPosition(on, 800), TrackDirection.Backward, 5000, _ => 0));
+            check(back == "0-840:40 840-1240:45 1240-1340:25 1340-1840:45", "the other way, the limits for that way", back);
+
+            // Which leg is the line's: the one between the faster tracks, even where it bends more; of two alike, the straighter.
+            PostedLimits[] Posted(int other) => new[] { Flat(45, 1000), Flat(10, 40), Flat(10, 40), Flat(45, 800), Flat(other, 200) };
+            string Legs(int other, double throughTurn, double asideTurn) =>
+                string.Join(" ", RunningLegs.Find(graph, Posted(other), t => t == through ? throughTurn : asideTurn).Select(b => b ? 1 : 0));
+            check(Legs(10, 0.2, 0) == "0 1 0 0 0", "the line's leg over a switch is the one to the faster track", Legs(10, 0.2, 0));
+            check(Legs(45, 0, 0.15) == "0 1 0 0 0" && Legs(45, 0.15, 0) == "0 0 1 0 0", "between two lines alike it is the straighter leg", Legs(45, 0.15, 0));
+
+            check(PostedLimits.FromMap(new[] { 0f, 0.7f }, new[] { 0.5f, 1f }, new[] { 45, 30 }, new[] { 45, 30 }, 100) == null
+                && PostedLimits.FromMap(new[] { 0f }, new[] { 0.5f }, new[] { 45 }, new[] { 45 }, 100) == null
+                && PostedLimits.FromMap(new[] { 0f }, new[] { 1f }, new[] { 0 }, new[] { 45 }, 100) == null
+                && PostedLimits.FromMap(null, null, null, null, 100) == null, "limits that leave a gap or give no speed are not taken");
         }
     }
 }

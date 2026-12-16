@@ -813,7 +813,7 @@ namespace CommsTablet.Status
         private static string Range(SupplyLevel s)
         {
             if (!double.IsNaN(s.SecondsLeft))
-                return ServiceRules.Duration(s.SecondsLeft) + (double.IsNaN(s.MetersLeft) ? "" : " · " + ServiceRules.Distance(s.MetersLeft));
+                return ServiceRules.Duration(s.SecondsLeft) + (double.IsNaN(s.MetersLeft) ? "" : " · " + ServiceRules.Distance(s.MetersLeft, TabletUnits.Lengths));
             return "not in use";
         }
 
@@ -822,7 +822,7 @@ namespace CommsTablet.Status
         {
             Label(new Rect(ColLeft, y, 108, Row), NearName(n.What), Small19);
             var where = n.Stop.Name ?? "a pit stop";
-            var how = n.Meters < 1 ? "here" : $"{ServiceRules.Distance(n.Meters)} {(n.Ahead ? "ahead" : "behind")}";
+            var how = n.Meters < 1 ? "here" : $"{ServiceRules.Distance(n.Meters, TabletUnits.Lengths)} {(n.Ahead ? "ahead" : "behind")}";
             var way = Tint(Refills.Way(n.Throws), n.Throws == 0 ? Ok : Brass2);
             var line = $"<b>{where}</b>  {Tint("·", Dim)}  {how}  {Tint("·", Dim)}  {way}";
             if (!double.IsNaN(n.ArriveWith) && n.ArriveWith < ServiceRules.LowLevel)
@@ -859,7 +859,8 @@ namespace CommsTablet.Status
                 return Tint("broken", Alarm);
             var crown = u.CrownSheet >= ServiceRules.CrownHot ? Tint("crown sheet overheating", Alarm)
                 : u.CrownSheet >= ServiceRules.CrownWarm ? Tint("crown sheet hot", Brass2) : "crown sheet covered";
-            return $"{u.BoilerPressure:F1} bar  {Tint("·", Dim)}  water {ServiceRules.Percent(u.BoilerWater)}  {Tint("·", Dim)}  {crown}";
+            var w = TabletUnits.Weights;
+            return $"{Core.Units.UnitFormat.Pressure(u.BoilerPressure, w)} {Core.Units.UnitFormat.PressureUnit(w)}  {Tint("·", Dim)}  water {ServiceRules.Percent(u.BoilerWater)}  {Tint("·", Dim)}  {crown}";
         }
 
         private static string Oiling(PowerUnit u)
@@ -888,7 +889,7 @@ namespace CommsTablet.Status
                 if (sb.Length > 0)
                     sb.Append(Tint("  ·  ", Dim));
                 var hot = h.Overheat > 0 && h.Celsius >= h.Overheat ? Alarm : h.Overheat > 0 && h.Celsius >= 0.9 * h.Overheat ? Brass2 : Cream;
-                sb.Append(h.Name).Append(' ').Append(Tint($"{h.Celsius:F0} °C", hot));
+                sb.Append(h.Name).Append(' ').Append(Tint(Core.Units.UnitFormat.Temperature(h.Celsius, TabletUnits.Weights), hot));
             }
             return sb.ToString();
         }
@@ -904,7 +905,7 @@ namespace CommsTablet.Status
             var pressure = FiringLink.Number(b, "pressureBar");
             var working = FiringLink.Number(b, "workingBar");
             Item($"glass {Tint($"{glass:F0} %", LevelColor(FiringLink.Text(b, "glassLevel")))}", !float.IsNaN(glass));
-            Item($"{Tint($"{pressure:F1}", LevelColor(FiringLink.Text(b, "pressureLevel")))} / {working:F1} bar", !float.IsNaN(pressure) && !float.IsNaN(working));
+            Item($"{Tint(Core.Units.UnitFormat.Pressure(pressure, TabletUnits.Weights), LevelColor(FiringLink.Text(b, "pressureLevel")))} / {Core.Units.UnitFormat.Pressure(working, TabletUnits.Weights)} {Core.Units.UnitFormat.PressureUnit(TabletUnits.Weights)}", !float.IsNaN(pressure) && !float.IsNaN(working));
             var scale = FiringLink.Number(b, "scaleLossPct");
             var soot = FiringLink.Number(b, "sootLossPct");
             Item($"scale −{scale:F0} %", scale >= 0.5f);
@@ -940,7 +941,7 @@ namespace CommsTablet.Status
                 var ash = FiringLink.Number(grate, "ashpanPct");
                 Item($"ash pan {Tint($"{ash:F0} %", FiringLink.Flag(grate, "ashpanFull") ? Alarm : Cream)}", !float.IsNaN(ash));
                 var clinker = FiringLink.Number(grate, "clinkerKg");
-                Item($"clinker {Tint($"{clinker:F0} kg", FiringLink.Flag(grate, "needsCleaning") ? Brass2 : Cream)}", clinker >= 1);
+                Item($"clinker {Tint(Core.Units.UnitFormat.SmallMass(clinker, TabletUnits.Weights), FiringLink.Flag(grate, "needsCleaning") ? Brass2 : Cream)}", clinker >= 1);
                 var thin = FiringLink.Text(grate, "thinZone");
                 Item(Tint("thin " + Words(thin), Brass2), !string.IsNullOrEmpty(thin));
             }
@@ -949,7 +950,7 @@ namespace CommsTablet.Status
             {
                 var atomizing = FiringLink.Number(burner, "atomizingPct");
                 Item($"atomizing {Tint($"{atomizing:F0} %", atomizing < 90 ? Brass2 : Cream)}", !float.IsNaN(atomizing));
-                Item($"oil {FiringLink.Number(burner, "oilC"):F0} °C", FiringLink.Has(burner, "oilC"));
+                Item($"oil {Core.Units.UnitFormat.Temperature(FiringLink.Number(burner, "oilC"), TabletUnits.Weights)}", FiringLink.Has(burner, "oilC"));
             }
             return sb.Length > 0 ? sb.ToString() : null;
         }

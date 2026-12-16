@@ -63,7 +63,8 @@ namespace CommsTablet.Status
             if (sw != null && (double.IsNaN(s.Gap) || s.Gap / CarLengths.Meters >= ClosedNearCars))
                 return sw;
             if (s.Goal != null && s.Lined)
-                return $"Lined up on {s.Goal.Name}: every one of the job's cars is on the track";
+                return s.Goal.Waybill ? $"Spotted at {s.Goal.Name}: every car billed there is on its spot"
+                    : $"Lined up on {s.Goal.Name}: every one of the job's cars is on the track";
             if (!double.IsNaN(s.Gap))
                 return $"{CarLengths.Call(s.Gap, "Together")} to {Id(s.Target)}";
             return null;
@@ -78,7 +79,7 @@ namespace CommsTablet.Status
             var end = EndName(v, s.CoupleFromFirst);
             string motion;
             if (s.Closing > 0.3)
-                motion = $"moving toward {end}  " + Tint($"{s.Closing * 3.6:F0} km/h", BandColor(CoupleSpeeds.Band(s.Closing, s.Latch)));
+                motion = $"moving toward {end}  " + Tint(Core.Units.UnitFormat.SpeedText(s.Closing * 3.6, TabletUnits.Speed), BandColor(CoupleSpeeds.Band(s.Closing, s.Latch)));
             else if (s.Closing < -0.3)
                 motion = $"moving away from {end}";
             else
@@ -121,19 +122,22 @@ namespace CommsTablet.Status
         }
 
         /// <summary>
-        /// The train's end at the left, the gap, the cut ahead at the right; a
-        /// ruler of car lengths counted back from its coupler, quarters in the
-        /// last. The scale tightens as the gap closes.
+        /// The train's end, the gap, the cut ahead; a ruler of car lengths
+        /// counted back from its coupler, quarters in the last. The scale
+        /// tightens as the gap closes. Laid out with the gap at the right, and
+        /// mirrored when it is measured from the first end, which the CARS tab
+        /// draws at the left.
         /// </summary>
         private static void CoupleDrawing(TrainView v, SpotView s, Rect r)
         {
+            Mirror(r, s.CoupleFromFirst);
             var rail = r.y + 98;
             var cl = CarLengths.Meters;
             var ahead = !double.IsNaN(s.Gap) ? s.Gap : !double.IsNaN(s.Buffer) ? s.Buffer : SpotReader.Reach;
             var window = Math.Max(2.5 * cl, Math.Min(SpotReader.Reach + cl, ahead + 1.6 * cl));
             var x0 = r.x + 230f;
             var scale = (float)((r.xMax - x0) / window);
-            Fill(new Rect(r.x, rail, r.width, 3), Rail);
+            DFill(new Rect(r.x, rail, r.width, 3), Rail);
 
             // Our end: the end car and the next, back from the coupler, cut at the card's edge.
             var right = x0;
@@ -145,18 +149,18 @@ namespace CommsTablet.Status
                 var w = car.InterCouplerDistance * scale;
                 var leftEdge = Math.Max(r.x, right - w);
                 var at = v.Cars.IndexOf(car);
-                Round(new Rect(leftEdge + 2, rail - 30, right - leftEdge - 4, 26), at >= 0 ? TabletTrainStatus.BodyColor(v, at) : Loose);
+                DRound(new Rect(leftEdge + 2, rail - 30, right - leftEdge - 4, 26), at >= 0 ? TabletTrainStatus.BodyColor(v, at) : Loose);
                 right -= w;
                 shownCars++;
             }
-            Label(new Rect(r.x, rail + 8, x0 - r.x - 8, 26), "your train", Small20.With(TextAnchor.MiddleRight));
+            DLabel(new Rect(r.x, rail + 8, x0 - r.x - 8, 26), "your train", Small20Right);
 
             if (double.IsNaN(s.Gap))
             {
                 if (!double.IsNaN(s.Buffer))
                 {
                     var bx = x0 + (float)s.Buffer * scale;
-                    Fill(new Rect(bx, rail - 36, 8, 42), Alarm);
+                    DFill(new Rect(bx, rail - 36, 8, 42), Alarm);
                     Ruler(x0, bx, scale, rail);
                 }
                 return;
@@ -171,23 +175,23 @@ namespace CommsTablet.Status
             {
                 var w = s.TargetCut[i].InterCouplerDistance * scale;
                 var rightEdge = Math.Min(r.xMax, x + w);
-                Round(new Rect(x + 2, rail - 30, rightEdge - x - 4, 26), color);
+                DRound(new Rect(x + 2, rail - 30, rightEdge - x - 4, 26), color);
                 x += w;
             }
-            Label(new Rect(xt, rail + 8, Math.Max(120, r.xMax - xt), 26), Id(s.Target), Small20);
+            DLabel(new Rect(xt, rail + 8, Math.Max(120, r.xMax - xt), 26), Id(s.Target), Small20);
             // A closed coupler at its end of the gap.
             if (s.NeedsOpen && (s.OursClosed || s.TheirsClosed))
             {
                 var tone = s.Gap / CarLengths.Meters < ClosedNearCars ? Alarm : Brass2;
                 if (s.OursClosed)
-                    Lamp(x0 - 8, rail - 24, 14, tone);
+                    DLamp(x0 - 8, rail - 24, 14, tone);
                 if (s.TheirsClosed)
-                    Lamp(xt - 6, rail - 24, 14, tone);
+                    DLamp(xt - 6, rail - 24, 14, tone);
             }
             // The gap itself, the dashes the call counts down.
             if (xt - x0 > 6)
                 for (var dx = x0 + 2; dx < xt - 2; dx += 14)
-                    Fill(new Rect(dx, rail - 18, Math.Min(8, xt - 2 - dx), 3), Brass2);
+                    DFill(new Rect(dx, rail - 18, Math.Min(8, xt - 2 - dx), 3), Brass2);
         }
 
         /// <summary>Ticks every car length back from <paramref name="to"/>, numbered, and quarters in the last car.</summary>
@@ -199,16 +203,16 @@ namespace CommsTablet.Status
             var k = 1;
             for (var x = to - step; x >= from - 1 && k <= 40; x -= step, k++)
             {
-                Fill(new Rect(x - 1, rail - 56, 2, 52), Tick);
+                DFill(new Rect(x - 1, rail - 56, 2, 52), Tick);
                 if (step >= 26 || k % 5 == 0)
-                    Label(new Rect(x - 20, rail - 84, 40, 26), k.ToString(), TickText);
+                    DLabel(new Rect(x - 20, rail - 84, 40, 26), k.ToString(), TickText);
             }
             if (step >= 40)
                 for (var q = 1; q <= 3; q++)
                 {
                     var x = to - step * q / 4f;
                     if (x >= from)
-                        Fill(new Rect(x - 1, rail - 40, 2, 20), Tick);
+                        DFill(new Rect(x - 1, rail - 40, 2, 20), Tick);
                 }
         }
 
@@ -223,13 +227,14 @@ namespace CommsTablet.Status
             {
                 Label(new Rect(card.x + 16, card.y + 6, 700, 30), "SPOT", Heading21);
                 Label(new Rect(card.x + 16, card.y + 36, card.width - 32, 64),
-                    "Not on a yard or industry track, and none within 20 cars ahead.\nA job's track, or one picked on the Switches map, shows here too.", Centered(SoftText));
+                    "Not on a yard or industry track, and none within 20 cars ahead.\nA job's or waybill's track, or one picked on the map, shows here too.", Centered(SoftText));
                 // The train alone, for its switches (#202).
                 if (s.Switches.Count > 0)
                     SpotDrawing(v, s, new Rect(card.x + 16, card.y + 104, card.width - 32, card.height - 112));
                 return;
             }
-            var heading = $"SPOT   {Tint("·   " + g.Why + ":", Soft)}  <b>{g.Name}</b>";
+            var heading = g.Waybill ? $"SPOT   {Tint("·   billed to", Soft)}  <b>{g.Name}</b>  {Tint(g.Why, Soft)}"
+                : $"SPOT   {Tint("·   " + g.Why + ":", Soft)}  <b>{g.Name}</b>";
             if (s.Reached)
                 heading += Tint($"   ·   {CarLengths.Call(s.Line.Length, "—")} long", Soft);
             if (g.JobId != null)
@@ -243,7 +248,7 @@ namespace CommsTablet.Status
                 SpotDrawing(v, s, new Rect(card.x + 16, card.y + 104, card.width - 32, card.height - 112));
                 return;
             }
-            string big = s.Lined ? "LINED UP" : $"{s.On} of {s.Total} on";
+            string big = s.Lined ? (g.Waybill ? "SPOTTED" : "LINED UP") : $"{s.On} of {s.Total} on";
             Label(new Rect(card.x + 16, card.y + 36, 400, 64), big, Call52.Tinted(s.Lined ? Ok : Cream));
             Label(new Rect(card.x + 420, card.y + 36, card.width - 436, 34), Instruction(v, s), Line27);
             // Under it the room left, and any of the job's cars not in this train.
@@ -288,6 +293,13 @@ namespace CommsTablet.Status
             if (!s.Reached)
                 return "Not ahead of either end on the switches as they lie";
             var end = EndName(v, s.SpotFromFirst);
+            if (s.Goal.Waybill)
+            {
+                if (s.Lined)
+                    return "All on";
+                if (s.More > 0 && s.More > s.Room)
+                    return $"The spot is too short for all {s.Total} at once";
+            }
             if (s.More > 0 && CarLengths.Rounded(s.More) > 0)
                 return $"<b>{CarLengths.Call(s.More, "—")}</b> more toward {end}";
             if (s.Room < 0 && CarLengths.Rounded(s.Room) > 0)
@@ -301,16 +313,19 @@ namespace CommsTablet.Status
             if (!s.Reached || double.IsNaN(s.Room) || s.Room < 0)
                 return null;
             var room = CarLengths.Call(s.Room, "none");
+            if (s.Goal.Waybill)
+                return Tint($"room {room} before a car leaves the spot", Soft);
             return Tint(s.Line.Buffer ? $"room {room} to the buffer" : $"room {room} before a car leaves the track", Soft);
         }
 
         /// <summary>
         /// The track to scale along the way from the measured end (ahead to the
-        /// right): its switch, its band, its buffer; the train over it, the
+        /// right, mirrored when that is the first end): its switch, its band, its buffer; the train over it, the
         /// job's cars in their colors, each bogie green on the track, red off.
         /// </summary>
         private static void SpotDrawing(TrainView v, SpotView s, Rect r)
         {
+            Mirror(r, s.SpotFromFirst);
             var rail = r.y + 92;
             var cl = CarLengths.Meters;
             var low = -s.TrainLength - 0.5 * cl;
@@ -323,6 +338,9 @@ namespace CommsTablet.Status
                 var wanted = Math.Max(0, s.Line.Entry) + s.TrainLength + 3 * cl;
                 high = Math.Max(high, Math.Min(s.Line.Exit, wanted) + 0.5 * cl);
                 clippedAhead = s.Line.Exit > wanted;
+                // A buffer close past a waybill's spot is drawn too.
+                if (!double.IsNaN(s.Stop) && s.Stop < s.Line.Exit + 2 * cl)
+                    high = Math.Max(high, s.Stop + 0.5 * cl);
             }
             // The switches the train fouls, and those within a few cars of it (#202).
             foreach (var sw in s.Switches)
@@ -336,40 +354,60 @@ namespace CommsTablet.Status
             var scale = (float)(r.width / (high - low));
             Func<double, float> X = d => r.x + (float)((d - low) * scale);
 
-            Fill(new Rect(r.x, rail, r.width, 3), Rail);
+            DFill(new Rect(r.x, rail, r.width, 3), Rail);
             if (s.Reached)
             {
                 var a = Math.Max(r.x, X(s.Line.Entry));
                 var b = Math.Min(r.xMax, X(s.Line.Exit));
-                Fill(new Rect(a, rail - 8, b - a, 19), TrackOn);
-                Fill(new Rect(a, rail - 8, b - a, 2), TrackEdge);
-                Fill(new Rect(a, rail + 9, b - a, 2), TrackEdge);
+                DFill(new Rect(a, rail - 8, b - a, 19), TrackOn);
+                DFill(new Rect(a, rail - 8, b - a, 2), TrackEdge);
+                DFill(new Rect(a, rail + 9, b - a, 2), TrackEdge);
                 if (X(s.Line.Entry) >= r.x)
                 {
-                    if (s.EntryBuffer)
+                    // A waybill's spot starts part way along its track, at no switch.
+                    if (s.Goal.Waybill)
                     {
-                        Fill(new Rect(a - 2, rail - 34, 8, 46), Alarm);
-                        Label(new Rect(a - 60, rail + 14, 120, 24), "buffer", TickText);
+                    }
+                    else if (s.EntryBuffer)
+                    {
+                        DFill(new Rect(a - 2, rail - 34, 8, 46), Alarm);
+                        DLabel(new Rect(a - 60, rail + 14, 120, 24), "buffer", TickText);
                     }
                     else
                     {
-                        Lamp(a - 6, rail - 5, 12, Tick);
+                        DLamp(a - 6, rail - 5, 12, Tick);
                         // A switch drawn with its clearance says so itself.
                         var drawn = false;
                         foreach (var sw in s.Switches)
                             drawn |= Math.Abs(X(sw.Points) - a) < 40;
                         if (!drawn)
-                            Label(new Rect(a - 60, rail + 14, 120, 24), "switch", TickText);
+                            DLabel(new Rect(a - 60, rail + 14, 120, 24), "switch", TickText);
                     }
                 }
                 if (!clippedAhead && s.Line.Buffer)
                 {
-                    Fill(new Rect(b - 6, rail - 34, 8, 46), Alarm);
-                    Label(new Rect(b - 110, rail + 14, 110, 24), "buffer", Small20.With(TextAnchor.MiddleRight));
+                    DFill(new Rect(b - 6, rail - 34, 8, 46), Alarm);
+                    DLabel(new Rect(b - 110, rail + 14, 110, 24), "buffer", Small20Right);
                 }
                 else if (clippedAhead)
-                    Label(new Rect(b - 160, rail + 14, 160, 24), "the track runs on ►", Small20.With(TextAnchor.MiddleRight));
-                Label(new Rect((a + b) * 0.5f - 200, rail + 34, 400, 26), s.Goal.Name, TickText);
+                    DLabel(new Rect(b - 160, rail + 14, 160, 24), Arrow("the track runs on"), Small20Right);
+                DLabel(new Rect((a + b) * 0.5f - 200, rail + 34, 400, 26), s.Goal.Name, TickText);
+            }
+
+            // The waybill spots on a plain track, and the end of the line past a waybill's own (#298).
+            foreach (var (zone, code) in s.Zones)
+            {
+                var a = Math.Max(r.x, X(zone.Lo));
+                var b = Math.Min(r.xMax, X(zone.Hi));
+                if (b <= a)
+                    continue;
+                Fill(new Rect(a, rail + 12, b - a, 4), Brass2);
+                Label(new Rect((a + b) * 0.5f - 100, rail + 16, 200, 24), code, TickText.Tinted(Brass2));
+            }
+            if (!double.IsNaN(s.Stop) && X(s.Stop) <= r.xMax)
+            {
+                Fill(new Rect(X(s.Stop) - 6, rail - 34, 8, 46), Alarm);
+                Label(new Rect(X(s.Stop) - 110, rail + 14, 110, 24), "buffer", Small20.With(TextAnchor.MiddleRight));
             }
 
             foreach (var car in s.Cars)
@@ -381,13 +419,13 @@ namespace CommsTablet.Status
                 a = Math.Max(r.x, a);
                 b = Math.Min(r.xMax, b);
                 var color = car.Job ? TabletTrainStatus.BodyColor(v, car.At) : v.Facts[car.At].Loco ? TabletTrainStatus.BodyColor(v, car.At) : Other;
-                Round(new Rect(a + 1.5f, rail - 34, Math.Max(2, b - a - 3), 24), color);
+                DRound(new Rect(a + 1.5f, rail - 34, Math.Max(2, b - a - 3), 24), color);
                 Bogie(X(-car.NearBogie), rail, car.Job, car.NearOn, r);
                 Bogie(X(-car.FarBogie), rail, car.Job, car.FarOn, r);
             }
             SwitchMarks(s, r, rail, X);
             // Which way "more" is: toward the measured end, at the right.
-            Label(new Rect(r.x, r.y - 2, r.width, 24), $"{EndName(v, s.SpotFromFirst)} ►", Small20.With(TextAnchor.MiddleRight));
+            DLabel(new Rect(r.x, r.y - 2, r.width, 24), Arrow(EndName(v, s.SpotFromFirst)), Small20Right);
         }
 
         /// <summary>
@@ -411,14 +449,14 @@ namespace CommsTablet.Status
                     var b = Math.Min(r.xMax, X(sw.Hi));
                     var color = SwitchColor(sw.Call.State);
                     if (b > a)
-                        Fill(new Rect(a, rail - 3, b - a, 9), color);
+                        DFill(new Rect(a, rail - 3, b - a, 9), color);
                     // The clearance point: the zone's end away from the points.
                     var clear = Math.Abs(X(sw.Lo) - p) > Math.Abs(X(sw.Hi) - p) ? X(sw.Lo) : X(sw.Hi);
                     if (clear >= r.x && clear <= r.xMax)
-                        Fill(new Rect(clear - 1.5f, rail - 12, 3, 27), color);
+                        DFill(new Rect(clear - 1.5f, rail - 12, 3, 27), color);
                     if (p < r.x || p > r.xMax)
                         continue;
-                    Fill(new Rect(p - 2, rail - 16, 4, 35), Cream);
+                    DFill(new Rect(p - 2, rail - 16, 4, 35), Cream);
                     var mid = (p + clear) * 0.5f;
                     var free = true;
                     foreach (var l in labels)
@@ -430,7 +468,7 @@ namespace CommsTablet.Status
                     var call = $"<b>{words}</b>";
                     var lined = sw.LinedSide != null ? Tint($" · lined {sw.LinedSide}", sw.LinedForTrain ? Soft : Brass2) : "";
                     var x = Mathf.Clamp(mid - 140, r.x, r.xMax - 280);
-                    Label(new Rect(x, rail - 66, 280, 26), Tint(call, color) + lined, TickText);
+                    DLabel(new Rect(x, rail - 66, 280, 26), Tint(call, color) + lined, TickText);
                 }
             }
         }
@@ -453,8 +491,63 @@ namespace CommsTablet.Status
         {
             if (x < r.x || x > r.xMax)
                 return;
-            Lamp(x - 5, rail - 9, 10, !job ? Dim : on ? Ok : Alarm);
+            DLamp(x - 5, rail - 9, 10, !job ? Dim : on ? Ok : Alarm);
         }
+
+        // ---- Sides (#334) ------------------------------------------------------
+        // The drawings keep the train as the CARS tab draws it, its first end
+        // (the loco end) at the left, whichever way the track or the measured
+        // end lies. Each is laid out with the measured end facing right, and
+        // mirrored inside its area when the measured end is the first.
+
+        private static Look small20Right;
+        private static Look Small20Right => small20Right ?? (small20Right = Small20.With(TextAnchor.MiddleRight));
+
+        private static bool mirrored;
+        private static float mirrorSum;
+        private static readonly System.Collections.Generic.Dictionary<Look, Look> flippedLooks = new System.Collections.Generic.Dictionary<Look, Look>();
+
+        private static void Mirror(Rect area, bool fromFirst)
+        {
+            mirrored = fromFirst;
+            mirrorSum = area.x + area.xMax;
+        }
+
+        private static Rect Side(Rect r) => mirrored ? new Rect(mirrorSum - r.xMax, r.y, r.width, r.height) : r;
+
+        private static Look Side(Look look)
+        {
+            if (!mirrored)
+                return look;
+            if (!flippedLooks.TryGetValue(look, out var flipped))
+                flippedLooks[look] = flipped = look.With(Flipped(look.Align));
+            return flipped;
+        }
+
+        internal static TextAnchor Flipped(TextAnchor a)
+        {
+            switch (a)
+            {
+                case TextAnchor.UpperLeft: return TextAnchor.UpperRight;
+                case TextAnchor.UpperRight: return TextAnchor.UpperLeft;
+                case TextAnchor.MiddleLeft: return TextAnchor.MiddleRight;
+                case TextAnchor.MiddleRight: return TextAnchor.MiddleLeft;
+                case TextAnchor.LowerLeft: return TextAnchor.LowerRight;
+                case TextAnchor.LowerRight: return TextAnchor.LowerLeft;
+                default: return a;
+            }
+        }
+
+        /// <summary>Words pointing the way the measured end faces.</summary>
+        private static string Arrow(string words) => mirrored ? "◄ " + words : words + " ►";
+
+        private static void DFill(Rect r, Color c) => Fill(Side(r), c);
+
+        private static void DRound(Rect r, Color c) => Round(Side(r), c);
+
+        private static void DLamp(float x, float y, float size, Color c) => Lamp(mirrored ? mirrorSum - x - size : x, y, size, c);
+
+        private static void DLabel(Rect r, string text, Look look) => Label(Side(r), text, Side(look));
 
         /// <summary>A train's end as the CARS tab draws it: the loco end at the left.</summary>
         private static string EndName(TrainView v, bool first)

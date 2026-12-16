@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using CommsTablet.Core.Booklet;
 using CommsTablet.Core.Tracks;
 
 namespace CommsTablet.Map
@@ -9,9 +11,10 @@ namespace CommsTablet.Map
     /// booklet's pages are matched to (<see cref="Core.Booklet.Booklet"/>):
     /// tracks and switches indexed both ways. AI Engineer's <c>Network</c>
     /// (c6e6207, src/AIEngineer/Game/Network.cs) stripped to the graph:
-    /// tracks, plain joints, turntable bridges left unjoined, and switches;
-    /// its speed curves, map lines, nearest-track grid, and export are
-    /// left out. Built once per loaded world (<see cref="MapWorld"/>).
+    /// tracks, plain joints, turntable bridges left unjoined, and switches,
+    /// with what the router prices (yards, passing sidings, and double
+    /// track, as at 71bf1ac); its speed curves, nearest-track grid, and
+    /// export are left out. Built once per loaded world (<see cref="MapWorld"/>).
     /// </summary>
     internal sealed class TrackNetwork
     {
@@ -43,6 +46,7 @@ namespace CommsTablet.Map
             var junctions = RailTrackRegistryBase.Junctions;
             var builder = new TrackGraphBuilder();
             var usable = new List<RailTrack>(tracks.Length);
+            var yardNumbers = new Dictionary<string, int>(StringComparer.Ordinal);
 
             foreach (var track in tracks)
             {
@@ -55,6 +59,15 @@ namespace CommsTablet.Map
                 var last = set.points[set.points.Length - 1].position;
                 var index = builder.AddTrack(set.span, new MapPoint(first.x, first.z), new MapPoint(last.x, last.z));
                 network.trackIndex[track] = index;
+                var role = LinePreference.RoleOf(track.name);
+                builder.SetLine(index, role, CourseOf(set.points));
+                // Double Track names its passing loops so that the game takes every siding for one yard's: they are the line, not a yard.
+                if (role == LineRole.None && TryReadYard(track, out var yard, out var carTrack))
+                {
+                    if (!yardNumbers.TryGetValue(yard, out var number))
+                        yardNumbers[yard] = number = yardNumbers.Count;
+                    builder.SetYard(index, number, carTrack);
+                }
                 usable.Add(track);
             }
 
@@ -112,9 +125,51 @@ namespace CommsTablet.Map
 
             network.Graph = builder.Build();
             network.Tracks = usable.ToArray();
+            int passing = 0, doubled = 0;
+            for (var t = 0; t < usable.Count; t++)
+            {
+                passing += network.Graph.Preference.SidingShare(t) > 0 ? 1 : 0;
+                doubled += network.Graph.Preference.IsDouble(t) ? 1 : 0;
+            }
             network.Junctions = usableJunctions.ToArray();
-            Main.Mod?.Logger.Log($"Map: track network of {usable.Count} tracks, {usableJunctions.Count} switches, {bridges.Count} turntables left out, built in {watch.ElapsedMilliseconds} ms");
+            Main.Mod?.Logger.Log($"Map: track network of {usable.Count} tracks, {usableJunctions.Count} switches, {bridges.Count} turntables left out, {passing} tracks of passing sidings, {doubled} of double track, built in {watch.ElapsedMilliseconds} ms");
             return network;
+        }
+
+        /// <summary>A track's course for <see cref="LinePreference"/>: every tenth point (5 m), and the last.</summary>
+        private static MapPoint[] CourseOf(DV.PointSet.EquiPointSet.Point[] points)
+        {
+            const int step = 10;
+            var last = points.Length - 1;
+            var course = new MapPoint[(last + step - 1) / step + 1];
+            for (var i = 0; i < course.Length; i++)
+            {
+                var p = points[Math.Min(i * step, last)].position;
+                course[i] = new MapPoint(p.x, p.z);
+            }
+            return course;
+        }
+
+        /// <summary>The yard a track is in, by its name or the game's logic track, and whether cars are set out on it.</summary>
+        private static bool TryReadYard(RailTrack track, out string yard, out bool carTrack)
+        {
+            if (YardTrackName.TryReadStation(track.name, out yard, out carTrack))
+                return true;
+            try
+            {
+                var id = track.LogicTrack()?.ID;
+                if (id == null || id.IsGeneric() || string.IsNullOrEmpty(id.yardId))
+                    return false;
+                yard = id.yardId;
+                var parts = id.FullID.Split('-');
+                carTrack = parts[parts.Length - 1] != YardTrackName.MainLineKind;
+                return true;
+            }
+            catch (Exception)
+            {
+                // A custom map's odd track may have no logic track.
+                return false;
+            }
         }
     }
 }
