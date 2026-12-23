@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
 
+#if COMMS_TABLET
 namespace CommsTablet.Core.Tracks
+#else
+namespace AIEngineer.Core.Tracks
+#endif
 {
     /// <summary>
     /// A track's speed limits, piecewise constant: limit i holds from
@@ -64,6 +68,28 @@ namespace CommsTablet.Core.Tracks
                     min = Math.Min(min, speeds[i]);
             }
             return min;
+        }
+
+        /// <summary>The lower of two profiles of the same track at every offset.</summary>
+        public static SpeedLimitProfile Lower(SpeedLimitProfile a, SpeedLimitProfile b)
+        {
+            var offs = new List<double>();
+            var spds = new List<double>();
+            int i = 0, k = 0;
+            while (i < a.Count || k < b.Count)
+            {
+                var at = Math.Min(i < a.Count ? a.offsets[i] : double.PositiveInfinity, k < b.Count ? b.offsets[k] : double.PositiveInfinity);
+                while (i < a.Count && a.offsets[i] <= at)
+                    i++;
+                while (k < b.Count && b.offsets[k] <= at)
+                    k++;
+                var speed = Math.Min(a.speeds[i - 1], b.speeds[k - 1]);
+                if (spds.Count > 0 && spds[spds.Count - 1] == speed)
+                    continue;
+                offs.Add(at);
+                spds.Add(speed);
+            }
+            return new SpeedLimitProfile(offs.ToArray(), spds.ToArray());
         }
 
         /// <summary>

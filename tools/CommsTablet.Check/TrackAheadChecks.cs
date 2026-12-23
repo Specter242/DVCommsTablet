@@ -52,6 +52,288 @@ namespace CommsTablet.Check
             RouteChecks();
             RouteLeadChecks();
             CorrectnessChecks();
+            BrakeCues();
+            SavedPlaces();
+            Hills();
+            Avoiding();
+            Moving();
+            Signals();
+            Recents();
+        }
+
+        // #503: a destination in a save is found again by its number, name and length.
+        private static void SavedPlaces()
+        {
+            var names = new[] { "Road 1", "[Y]_[MF]_[C-01-L]", "Road 1", "Road 1" };
+            var lengths = new[] { 500.0, 240.0, 900.0, 900.2 };
+            int? Find(int track, string name, double length) => new SavedPlace(track, name, length).Find(names.Length, t => names[t], t => lengths[t]);
+            check(Find(1, "[Y]_[MF]_[C-01-L]", 240.4) == 1, "Saved destination: the same track by its number");
+            check(Find(3, "[Y]_[MF]_[C-01-L]", 240) == 1 && Find(99, "Road 1", 500) == 0 && Find(-1, "Road 1", 500) == 0, "Saved destination: numbered otherwise, by its name and length");
+            check(Find(2, "Road 1", 900) == 2 && Find(1, "Road 1", 900) == null, "Saved destination: of two alike the one numbered, else none");
+            check(Find(1, "[Y]_[MF]_[C-01-L]", 300) == null && Find(1, null, double.NaN) == null, "Saved destination: none when the track has changed or nothing was saved");
+        }
+
+        // #502: the last things chosen.
+        private static void Recents()
+        {
+            var list = new Core.RecentList(3);
+            foreach (var id in new[] { "a", "b", "a", "", null, "c\nd", "d" })
+                list.Add(id);
+            check(string.Join(",", list.Ids) == "d,a,b", "Recent: the newest first, each once", string.Join(",", list.Ids));
+            list.Add("e");
+            check(string.Join(",", list.Ids) == "e,d,a", "Recent: the oldest goes", string.Join(",", list.Ids));
+            var back = new Core.RecentList(2);
+            back.Read(list.Written());
+            check(string.Join(",", back.Ids) == "e,d", "Recent: back from the save");
+            back.Read(null);
+            check(back.Ids.Count == 0, "Recent: nothing saved, nothing listed");
+        }
+
+        // #501: the next signal the train will read.
+        private static void Signals()
+        {
+            var (g, _) = Forked();
+            var path = AheadPath.Aligned(g, new TrackPosition(0, 0), TrackDirection.Forward, 99999, _ => 0);
+            SignalAhead? First(Func<int, bool?> shows, params LineSignal[] signals) => SignalAhead.First(path, 200, signals, shows);
+            check(First(_ => true) == null && First(_ => true, new LineSignal(0, 100, true), new LineSignal(1, 50, false), new LineSignal(2, 10, true)) == null,
+                "Signals: none passed, for the other way, or off the line");
+            check(First(i => i == 1, new LineSignal(1, 700, true), new LineSignal(1, 300, true)) is SignalAhead next && next.Meters == 1100 && next.Stop, "Signals: the nearest, at stop");
+            check(First(i => i == 1 ? (bool?)null : false, new LineSignal(1, 700, true), new LineSignal(1, 300, true)) is SignalAhead lit && lit.Meters == 1500 && !lit.Stop, "Signals: one that is off is passed over");
+            check(First(_ => true, new LineSignal(1, 800, false), new LineSignal(1, 700, true), new LineSignal(1, 701, true)) is SignalAhead kept && kept.Meters == 1500
+                  && First(_ => true, new LineSignal(1, 701, true)) == null, "Signals: one more than 1,500 m on is not told, as it may be out of date");
+            check(SignalAhead.First(path, 1500, new[] { new LineSignal(3, 900, false), new LineSignal(3, 950, true) }, _ => true) is SignalAhead turned && turned.Meters == 600,
+                "Signals: on a track run from its End, those read that way");
+        }
+
+        // #501: the first train that moves on the line ahead, and which way.
+        private static void Moving()
+        {
+            // The third track of this path is run from its End.
+            var (g, _) = Forked();
+            var path = AheadPath.Aligned(g, new TrackPosition(0, 0), TrackDirection.Forward, 99999, _ => 0);
+            MovingTrain? First(params MovingSpan[] spans) => MovingTrain.First(path, 200, spans);
+            check(First() == null && First(new MovingSpan(2, 10, 30, 9)) == null && First(new MovingSpan(0, 100, 150, 9)) == null, "Moving trains: none off the line or behind the front");
+            check(First(new MovingSpan(1, 320, 300, 9)) is MovingTrain away && away.Meters == 1100 && away.Speed == 9 && !away.Coming, "Moving trains: one ahead running the same way");
+            check(First(new MovingSpan(1, 300, 320, 9), new MovingSpan(1, 270, 290, -4)) is MovingTrain near && near.Meters == 1070 && near.Coming, "Moving trains: the nearest car counts, and one toward the train is coming");
+            check(First(new MovingSpan(3, 880, 900, 5)) is MovingTrain turned && turned.Meters == 1900 && turned.Coming, "Moving trains: on a track run from its End, toward the End is coming");
+            check(First(new MovingSpan(0, 150, 260, 3)) is MovingTrain close && close.Meters == 0, "Moving trains: one level with the front is no distance off");
+        }
+
+        // #500: a track the player avoids is gone round, and taken where there is no other way.
+        private static void Avoiding()
+        {
+            // Two ways from the first track to the last, the second longer.
+            var b = new TrackGraphBuilder();
+            int from = Add(b, 1000), near = Add(b, 1000), far = Add(b, 1600), last = Add(b, 1000), to = Add(b, 500);
+            b.AddJunction(from, TrackEnd.End, new[] { (near, TrackEnd.Start), (far, TrackEnd.Start) }, new MapPoint(1000, 0));
+            b.AddJunction(last, TrackEnd.Start, new[] { (near, TrackEnd.End), (far, TrackEnd.End) }, new MapPoint(2000, 0));
+            b.Join(last, TrackEnd.End, to, TrackEnd.Start);
+            var g = b.Build();
+            var avoided = new AvoidedTracks();
+            Route Way() => new Router(g).Find(new RouteRequest
+            {
+                EndA = new TrackPosition(from, 500), OutwardA = TrackDirection.Forward, EndB = new TrackPosition(from, 400), OutwardB = TrackDirection.Backward,
+                TrainLength = 100, Goal = new TrackPosition(to, 250), FirstLeader = ConsistEnd.A, TrackPenalty = avoided.Penalty(),
+            });
+            AheadPath On(Route r) => AheadPath.Routed(g, new TrackPosition(from, 400), TrackDirection.Forward, 100, r, 0, null, _ => 0);
+            bool Uses(Route r, int track) => r != null && On(r).Legs.Any(l => l.Track == track);
+            var plain = Way();
+            check(avoided.Penalty() == null && Uses(plain, near) && !Uses(plain, far), "Avoided tracks: with none the shorter way is taken");
+            avoided.Add(near, "Near");
+            var round = Way();
+            check(Uses(round, far) && !Uses(round, near) && avoided.FirstOn(On(round)) == null, "Avoided tracks: the route goes round one");
+            avoided.Add(last, "Last");
+            avoided.Add(to, "To");
+            avoided.Add(from, "From");
+            var through = Way();
+            check(Uses(through, last) && !Uses(through, near) && avoided.FirstOn(On(through)) == "Last", "Avoided tracks: with no other way it is taken and named, but not where the train stands or is bound", avoided.FirstOn(On(through)));
+            // Its front at the very end of its track, the train is not on the next one yet.
+            var edge = AheadPath.Routed(g, new TrackPosition(from, 900), TrackDirection.Forward, 100, new Router(g).Find(new RouteRequest
+            {
+                EndA = new TrackPosition(from, 1000), OutwardA = TrackDirection.Forward, EndB = new TrackPosition(from, 900), OutwardB = TrackDirection.Backward,
+                TrainLength = 100, Goal = new TrackPosition(to, 250), FirstLeader = ConsistEnd.A,
+            }), 0, null, _ => 0);
+            check(avoided.FirstOn(edge) == "Near", "Avoided tracks: the next track counts with the train right at its joint", avoided.FirstOn(edge));
+            var before = avoided.Revision;
+            avoided.Add(near, "Near");
+            avoided.Remove(99);
+            check(avoided.Revision == before && avoided.Count == 4 && avoided.NameOf(near) == "Near", "Avoided tracks: adding one twice changes nothing");
+            avoided.Remove(near);
+            check(!avoided.Contains(near) && avoided.Revision == before + 1 && Uses(Way(), near), "Avoided tracks: let go, it is used again");
+        }
+
+        // #499: what a loco pulls, a climb held at the speed it can, and where a train stalls.
+        private static void Hills()
+        {
+            var curve = new PullCurve();
+            check(!curve.Known && double.IsPositiveInfinity(curve.At(5)), "Hills: nothing is known of a loco until it is measured");
+            curve.Add(5, 200000);
+            curve.Add(5, 150000);
+            curve.Add(15, 80000);
+            curve.Add(-1, 5e5);
+            curve.Add(500, 5e5);
+            check(Near(curve.At(5), 200000, 1) && Near(curve.At(10), 110000, 1), "Hills: the most seen at each speed, and between two speeds between their powers", $"{curve.At(5):F0}, {curve.At(10):F0} N");
+            check(Near(curve.At(30), 40000, 1) && Near(curve.At(2.5), 400000, 1), "Hills: beyond them, the same power", $"{curve.At(30):F0}, {curve.At(2.5):F0} N");
+            // One power read at the slow and the fast edge of a step: put at its middle, either would be off.
+            var edges = new PullCurve();
+            edges.Add(4.05, 600000 / 4.05);
+            edges.Add(5.95, 600000 / 5.95);
+            edges.Add(10.1, 600000 / 10.1);
+            check(Near(edges.At(4.05), 600000 / 4.05, 1) && Near(edges.At(5), 120000, 1) && Near(edges.At(8), 75000, 1) && Near(edges.At(10.1), 600000 / 10.1, 1) && Near(edges.At(11), 600000 / 11, 1),
+                "Hills: a reading counts at the speed it was made at", $"{edges.At(5):F0} N at 5 m/s, {edges.At(11):F0} N at 11");
+            // Barely moving, it shows no power, however hard it pulls; and a slow start alone says nothing of higher speeds.
+            var slow = new PullCurve();
+            slow.Add(0.05, 250000);
+            check(double.IsPositiveInfinity(slow.At(0.5)), "Hills: what it pulls at a crawl is not taken for its power");
+            slow.Add(1.5, 150000);
+            slow.Add(0.3, 900000);
+            check(!slow.Known && Near(slow.At(1.5), 150000, 1) && Near(slow.At(1), 225000, 1) && double.IsPositiveInfinity(slow.At(10)), "Hills: from a slow start alone no speed is told, and only that slow is it held to it", $"{slow.At(1.5):F0}, {slow.At(1):F0}, {slow.At(10):F0} N");
+            var revision = slow.Revision;
+            slow.Add(3.2, 225000 / 3.2);
+            check(slow.Known && slow.Revision > revision && Near(slow.At(10), 22500, 1), "Hills: seen a little faster, it is", $"{slow.At(10):F0} N");
+            var back = PullCurve.From(curve.Written());
+            check(back.Known && Near(back.At(10), curve.At(10), 100) && !PullCurve.From(null).Known && !PullCurve.From(new[] { double.NaN, -4, 1e9 }).Known, "Hills: it comes back from the save, and nonsense does not");
+
+            // 2 km level, 8 km of climb, level again: long enough that a run at it does not carry the train over.
+            const double track = 13000;
+            AheadProfile Climb(double rise)
+            {
+                var b = new TrackGraphBuilder();
+                Add(b, track);
+                var path = AheadPath.Aligned(b.Build(), new TrackPosition(0, 0), TrackDirection.Forward, track, _ => 0);
+                var shape = Straight(track, d => 100 + rise * Math.Max(0, Math.Min(8000, d - 2000)));
+                var limits = new List<PostedSegment> { new PostedSegment(0, track, 80) };
+                shape.SetPosted(new PostedLimits(limits, limits));
+                return AheadProfile.Build(path, _ => shape);
+            }
+            const double mass = 800000, length = 200;
+            var rolling = mass * 0.5 * 9.81 * 0.002;
+            PullCurve Power(double watts)
+            {
+                var c = new PullCurve();
+                for (var i = 0; i < 25; i++)
+                    c.Add(i * 2 + 1, watts / (i * 2 + 1));
+                return c;
+            }
+            TrainPull Loco(double watts, double grip, double sand = 1.5) => new TrainPull(new[] { new LocoPull(watts > 0 ? Power(watts) : new PullCurve(), grip, sand) }, mass, rolling);
+            RunEstimate Run(AheadProfile p, TrainPull pull, double from = length, double speed = 20, bool sand = false, double spare = 0) => RunEstimate.Compute(p, from, length, speed, pull: pull, sand: sand, spare: spare);
+            HillCheck Check(AheadProfile p, TrainPull pull, double from = length, double speed = 20, HillCall told = HillCall.Clear) =>
+                RunEstimate.Hills(Run(p, pull, from, speed), (sand, spare) => Run(p, pull, from, speed, sand, spare), told);
+
+            var climb = Climb(0.015);
+            // Balance on 1.5 %: the grade's 117.7 kN and twice 7.8 kN of rolling, 133.4 kN, at 1.2 MW: 9.0 m/s.
+            var balance = 1200000 / (mass * 9.81 * 0.015 + 2 * rolling);
+            var run = Run(climb, Loco(1200000, 260000));
+            check(!run.StallsAt.HasValue && Near(run.SpeedAt(9900), balance, 0.4), "Hills: a train slows to the speed its power holds on the climb", $"{run.SpeedAt(9900):F2} m/s, {balance:F2} by hand");
+            check(run.SlowestHeld(2000, 10200) is double slowest && Near(slowest, balance, 0.4) && run.SlowestHeld(0, 1900) == null, "Hills: which is told for the climb and not for the level before it", $"{run.SlowestHeld(2000, 10200):F2}, {run.SlowestHeld(0, 1900):F2}");
+            check(run.SpeedAt(11500) > balance + 3, "Hills: past the top it speeds up again", $"{run.SpeedAt(11500):F1} m/s");
+            var easy = RunEstimate.Compute(climb, length, length, 20);
+            check(run.SecondsTo(11000) > easy.SecondsTo(11000) + 60, "Hills: the climb costs time", $"{run.SecondsTo(11000):F0} s against {easy.SecondsTo(11000):F0} s");
+            var strong = Run(climb, Loco(0, 900000));
+            check(Near(strong.SecondsTo(11000), easy.SecondsTo(11000), 0.5) && strong.SlowestHeld(0, 11000) == null, "Hills: with pull in plenty the times are as they were");
+
+            // 2.5 %: 196 kN and 15.7 of rolling, 212 kN, against grip on the grade (0.999 of the level's).
+            // Where it stalls is from a separate run worked out step by step in time: 8325 m at 180 kN and 4298 m at 120.
+            var steep = Climb(0.025);
+            check(Check(steep, Loco(0, 300000)).Call == HillCall.Clear, "Hills: rails that hold enough stop nothing");
+            var sandy = Check(steep, Loco(0, 180000));
+            check(sandy.Call == HillCall.NeedsSand && Near(sandy.At, 8325, 60), "Hills: slipping short of what it needs, it wants sand", $"{sandy.Call} at {sandy.At:F0} m");
+            var heavy = Check(steep, Loco(0, 120000));
+            check(heavy.Call == HillCall.Stalls && Near(heavy.At, 8325, 60), "Hills: and too little with it is a stall on the climb", $"{heavy.Call} at {heavy.At:F0} m");
+            check(Check(steep, Loco(0, 180000, 1)).Call == HillCall.Stalls, "Hills: no sand left, no help from it");
+            var stopped = Run(steep, Loco(0, 120000));
+            check(stopped.StallsAt is double stand && Near(stand, 4298, 30) && double.IsPositiveInfinity(stopped.SecondsTo(6000)) && !double.IsInfinity(stopped.SecondsTo(1900)), "Hills: past a stall there is no time to give");
+            // The momentum of 20 m/s is worth 20 m of height: over a short rise, and not from a stand on it.
+            var pulls = Loco(0, 180000, 1);
+            check(Check(steep, pulls, 9500, 20).Call == HillCall.Clear && Check(steep, pulls, 9500, 0) is HillCheck still && still.Call == HillCall.Stalls && still.At < 9511,
+                "Hills: a run at a short rise carries it over; from a stand on it the train does not start");
+            check(Check(Climb(0), Loco(0, 30000), length, 0).Call == HillCall.Clear, "Hills: a weak loco still starts on the level, slowly");
+            // Just enough: clear, but a train told to stall is not let off by a hair.
+            var need = (mass * 9.81 * Math.Sin(Math.Atan(0.025)) + 2 * rolling) / TrainPull.GripOn(0.025);
+            var hair = Loco(0, need * 1.005, 1);
+            HillCall Slowly(TrainPull pull, HillCall told) => Check(steep, pull, 3000, 3, told).Call;
+            check(Slowly(hair, HillCall.Clear) == HillCall.Clear && Slowly(hair, HillCall.Stalls) == HillCall.Stalls && Slowly(Loco(0, need * 1.1, 1), HillCall.Stalls) == HillCall.Clear,
+                "Hills: once said, a stall is not taken back for a hair more pull, nor turned into wanting sand there is none of", $"{Slowly(hair, HillCall.Clear)}, {Slowly(hair, HillCall.Stalls)}, {need / 1000:F0} kN");
+            check(Slowly(Loco(0, need * 1.005), HillCall.NeedsSand) == HillCall.NeedsSand && Slowly(Loco(0, need * 1.1), HillCall.NeedsSand) == HillCall.Clear,
+                "Hills: and so with wanting sand", $"{Slowly(Loco(0, need * 1.005), HillCall.NeedsSand)}, {Slowly(Loco(0, need * 1.1), HillCall.NeedsSand)}");
+            // One climb it needs sand on, then a steeper one it does not make with it: both are told, and cars between the two hide only the second.
+            var both = new HillCheck(HillCall.Stalls, 3100, 1100);
+            check(both.Before(5000).Call == HillCall.Stalls && both.Before(2000) is HillCheck first && first.Call == HillCall.NeedsSand && first.At == 1100 && both.Before(1000).Call == HillCall.Clear
+                    && heavy.SandAt < heavy.At && sandy.SandAt == sandy.At && sandy.Before(sandy.At - 1).Call == HillCall.Clear,
+                "Hills: short of where it stalls, the climb it needs sand on is told", $"{heavy.SandAt:F0} m before {heavy.At:F0}");
+            check(Near(TrainPull.GripOn(0.02), 0.9989, 0.0001) && TrainPull.GripOn(-0.02) == TrainPull.GripOn(0.02), "Hills: the grade takes next to none of the grip, as in the game");
+        }
+
+        /// <summary>When to brake (#498): the distance against the plain sum, sooner downhill, and each thing braked for.</summary>
+        private static void BrakeCues()
+        {
+            AheadProfile Line(double rise, int kmhAhead, double at, double length = 6000)
+            {
+                var b = new TrackGraphBuilder();
+                Add(b, length);
+                var path = AheadPath.Aligned(b.Build(), new TrackPosition(0, 0), TrackDirection.Forward, length, _ => 0);
+                var shape = Straight(length, d => 200 + d * rise);
+                var limits = new List<PostedSegment> { new PostedSegment(0, at, 100), new PostedSegment(at, length, kmhAhead) };
+                shape.SetPosted(new PostedLimits(limits, limits));
+                return AheadProfile.Build(path, _ => shape);
+            }
+            var rate = new BrakeRate(0.25, 4);
+            const double v = 80 / 3.6;
+            // From 80 to 43 km/h (the limit and its tolerance) at 0.25 m/s²: 702 m, and 4 s at 22.2 m/s: 89 m.
+            var need = (v * v - Math.Pow(43 / 3.6, 2)) / 0.5 + v * 4;
+            BrakeCue At(double rise, double speed, double from, double? cars = null, bool told = false, BrakeRate? with = null) =>
+                BrakeCue.Find(Line(rise, 40, 4000), from, 200, speed, with ?? rate, cars, told);
+            var soon = At(0, v, 4000 - need - 200);
+            check(soon.Call == BrakeCall.Soon && soon.For == DrivingAction.Slow && soon.Kmh == 40 && Near(soon.InMeters, 200, 12), "Brake cue: it counts down to where braking has to start", $"{soon.Call} {soon.InMeters:F0} m, {need:F0} m needed");
+            check(At(0, v, 4000 - need - 15 * v - 30).Call == BrakeCall.None, "Brake cue: nothing is said more than 15 s before");
+            check(At(0, v, 4000 - need + 15).Call == BrakeCall.Now, "Brake cue: then it says to brake now");
+            check(At(0, 41 / 3.6, 3950).Call == BrakeCall.None && At(0, 2, 5990).Call == BrakeCall.None, "Brake cue: none for a train at the limit, or at shunting speed");
+            check(At(0, v, 4000 - need - 50, told: true).Call == BrakeCall.Now && At(0, v, 4000 - need - 200, told: true).Call == BrakeCall.Soon, "Brake cue: once given it holds until there is room in hand");
+            var down = At(-0.01, v, 4000 - need - 20);
+            var up = At(0.01, v, 4000 - need + 15);
+            check(down.Call == BrakeCall.Now && up.Call != BrakeCall.Now, "Brake cue: sooner downhill, later uphill", $"{down.Call}, {up.Call}");
+            check(At(-0.05, v, 1000).Call == BrakeCall.Now, "Brake cue: at once down a grade the brakes can barely hold");
+            var cars = At(0, 10, 1000, 150);
+            check(cars.Call == BrakeCall.Now && cars.For == DrivingAction.StandingCars, "Brake cue: standing cars on the route are braked for", $"{cars.Call} {cars.For}");
+            var end = At(0, 10, 5780);
+            check(end.Call == BrakeCall.Now && end.For == DrivingAction.TrackEnd, "Brake cue: and the end of the track", $"{end.Call} {end.For}");
+            check(At(0, v, 4000 - need - 200, with: BrakeRate.For(50, 200, 200, false)).Call == BrakeCall.Now, "Brake cue: sooner with most of the train beyond the air");
+            var full = BrakeRate.For(300, 300, 200, false);
+            var slow = BrakeRate.For(300, 300, 200, true);
+            check(Near(full.Deceleration, 0.26, 0.001) && Near(full.Delay, 4, 0.001) && Near(slow.Deceleration, 0.12, 0.001) && slow.Delay == 10, "Brake cue: the planned rates, stock and with Realistic Brakes");
+            var profile = Line(0, 40, 4000);
+            check(BrakeCue.OverLimit(profile, 4100, 200, 45 / 3.6) == 40 && BrakeCue.OverLimit(profile, 4100, 200, 42 / 3.6) == 0 && BrakeCue.OverLimit(profile, 3900, 200, 90 / 3.6) == 0,
+                "Brake cue: over the limit past 3 km/h, by the lowest limit under the train");
+            BrakeCue On(AheadProfile p, double from, double speed, BrakeRate? with = null, double? standing = null) => BrakeCue.Find(p, from, 200, speed, with ?? rate, standing);
+            var past = On(profile, 4010, 65 / 3.6);
+            check(past.Call == BrakeCall.Now && past.For == DrivingAction.Slow && past.Kmh == 40 && On(profile, 4010, 42 / 3.6).Call == BrakeCall.None,
+                "Brake cue: past the board and still too fast, it goes on until the train is within the limit", $"{past.Call} {past.Kmh}");
+            // The distance down a grade against a train driven down it: coasting for the delay, then braked at the planned rate.
+            foreach (var (rise, with, name) in new[] { (-0.015, new BrakeRate(0.26, 5, 0.65), "stock"), (-0.008, new BrakeRate(0.12, 10, 0.18), "Realistic Brakes") })
+            {
+                double run = 0, at = 60 / 3.6;
+                for (var t = 0.0; at > 43 / 3.6; t += 0.05)
+                {
+                    at += (t < with.Delay ? -9.81 * rise : -(with.Deceleration + 9.81 * rise)) * 0.05;
+                    run += at * 0.05;
+                }
+                // Long enough past the board that the end of the track is not what is braked for.
+                var line = Line(rise, 40, 5000, 12000);
+                var before = On(line, 5000 - run - 100, 60 / 3.6, with);
+                check(before.Call == BrakeCall.Soon && Near(before.InMeters, 100, 15) && On(line, 5000 - run + 15, 60 / 3.6, with).Call == BrakeCall.Now,
+                    $"Brake cue: down a grade it leaves what a coasting train needs, {name}", $"{run:F0} m needed; {before.Call} {before.InMeters:F0} m");
+            }
+            // 1 km down at 2.5 % to a board, which 0.18 full on does not hold: to be at its speed at the top.
+            var hill = new TrackGraphBuilder();
+            Add(hill, 6000);
+            var hillPath = AheadPath.Aligned(hill.Build(), new TrackPosition(0, 0), TrackDirection.Forward, 6000, _ => 0);
+            var hillShape = Straight(6000, d => 200 - 0.025 * Math.Min(1000, Math.Max(0, d - 3000)));
+            var hillLimits = new List<PostedSegment> { new PostedSegment(0, 4000, 100), new PostedSegment(4000, 6000, 40) };
+            hillShape.SetPosted(new PostedLimits(hillLimits, hillLimits));
+            var steep = AheadProfile.Build(hillPath, _ => hillShape);
+            var air = new BrakeRate(0.12, 10, 0.18);
+            check(On(steep, 2600, 60 / 3.6, air).Call == BrakeCall.Now && On(steep, 3500, 42 / 3.6, air).Call == BrakeCall.None && On(steep, 1200, 60 / 3.6, air).Call == BrakeCall.None,
+                "Brake cue: before a grade the brakes cannot hold, down to the speed at its top");
         }
 
         private static bool Throws<TException>(Action action) where TException : Exception
@@ -492,6 +774,26 @@ namespace CommsTablet.Check
             // 100 m of train, 200 m to the switch, 115 m past it; then 15 m back to it and 105 m into the other branch.
             check(Near(turned.Stops[0].Distance, 100 + 200 + 115, 1), "Track Ahead: the train pulls its length past the switch and a little", turned.Stops[0].Distance.ToString("F0"));
             check(Near(turned.Length - turned.Stops[0].Distance, 15 + 105, 1), "Track Ahead: the distance goes on with the new leading end", (turned.Length - turned.Stops[0].Distance).ToString("F0"));
+            var turnedProfile = AheadProfile.Build(turned, t => shapes[t]);
+            // 2 % down toward the branches: with the front's way back measured from where the train then leads, its rear
+            // is on the way it came until it has run its own length.
+            var slope = new[] { Straight(1000, d => 0.02 * d), Straight(1000, d => 0.02 * (d - 1000)), Straight(1000, d => 0.02 * (d - 1000)) };
+            var sloping = AheadProfile.Build(turned, t => slope[t]);
+            var turn = turned.Stops[0].Distance;
+            var under = new[] { 5.0, 30, 60, 95, 110 }.Select(x => (sloping.HeightAt(turn + x) - sloping.HeightAt(RunEstimate.Behind(turned, turn + x, 100))) / 100).ToArray();
+            check(under.All(g => Near(g, -0.02, 0.001)) && Near(RunEstimate.Behind(turned, 300, 100), 200, 1e-6), "Hills: past a reversal the grade is the one the train stands on", string.Join(", ", under.Select(g => $"{g * 100:F2} %")));
+            // A loco alone, shorter than the run's steps, climbs all of its 2 % right after it reverses: 0.3 m/s² of pull less 0.196.
+            var lone = AheadPath.Routed(graph, turning.EndB, TrackDirection.Forward, 5, back, 0, 105, _ => 0);
+            var from = lone.Stops[0].Distance;
+            var rising = new[] { Straight(1000, d => -0.02 * d), Straight(1000, d => -0.02 * (d - 1000)), Straight(1000, d => -0.02 * (d - 1000)) };
+            var steady = new PullCurve();
+            steady.Add(5, 30000);
+            var up = RunEstimate.Compute(AheadProfile.Build(lone, t => rising[t]), from, 5, 5, pull: new TrainPull(new[] { new LocoPull(steady, 1e6, 1) }, 100000, 0));
+            check(Near(up.SpeedAt(from + 10), Math.Sqrt(25 + 2 * 0.1 * 10), 0.03), "Hills: a loco alone has the whole grade under it right after it reverses", $"{up.SpeedAt(from + 10):F2} m/s after 10 m");
+            var toTurn = BrakeCue.Find(turnedProfile, 330, 100, 10, new BrakeRate(0.25, 4), 145);
+            var toCars = BrakeCue.Find(turnedProfile, 330, 100, 10, new BrakeRate(0.25, 4), 60);
+            check(toTurn.Call == BrakeCall.Now && toTurn.For == DrivingAction.Reverse && toCars.For == DrivingAction.StandingCars,
+                "Brake cue: cars past the reversal wait, the reversal is braked for; cars before it are", $"{toTurn.Call} {toTurn.For}, {toCars.For}");
             check(turned.Switches.Count == 2 && turned.Switches[0].Meeting == SwitchMeeting.Trailing && turned.Switches[1].Meeting == SwitchMeeting.Facing && !turned.Switches[1].Lined,
                 "Track Ahead: the switch passed going out must be thrown to come back", string.Join(",", turned.Switches.Select(s => $"{s.Meeting} {s.Lined}")));
             var afterTurn = new RouteSwitches(turned);

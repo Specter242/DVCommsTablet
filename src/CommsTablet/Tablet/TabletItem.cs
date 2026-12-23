@@ -115,6 +115,13 @@ namespace CommsTablet.Tablet
             var spec = item.GetComponent<DV.CabControls.Spec.Item>();
             spec.colliderGameObjects = new[] { item };
             spec.rigidbodyMass = 1.2f;
+            // The stock snap system saves the item and the pad together. The screen faces
+            // local -Z, so align the back of the case with the pad, not its center.
+            spec.allowedSnapPointTypes |= DV.CabControls.Spec.SnapPointTypes.StickyPad;
+            var pad = new GameObject("StickyPadAnchor");
+            pad.transform.SetParent(item.transform, false);
+            pad.transform.localPosition = Vector3.forward * (Thickness * 0.5f);
+            pad.AddComponent<DV.Items.Snapping.SnapPointAnchor>().ForceSetType(DV.CabControls.Spec.SnapPointTypes.StickyPad);
             spec.allowPlayerRotationXAxisVr = true;
             spec.preventNestedGrabWhenUnGrabbed = false;
             var inventory = item.GetComponent<InventoryItemSpec>();

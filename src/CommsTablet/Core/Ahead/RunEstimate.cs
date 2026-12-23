@@ -5,10 +5,11 @@ namespace CommsTablet.Core.Ahead
 {
     /// <summary>
     /// How long the front of a train takes to reach points ahead, if it runs
-    /// at track speed (decision 21, its first two steps): it accelerates and
-    /// brakes at set rates, brakes in time for each lower limit, and speeds up
-    /// only once its rear has cleared a limit. The train's own pulling power
-    /// and the grades are not in this yet.
+    /// at track speed (decision 21): it accelerates and brakes at set rates,
+    /// brakes in time for each lower limit, and speeds up only once its rear
+    /// has cleared a limit. Given the train's pull (#499), it speeds up no
+    /// faster than that allows on the grade under its whole length, slows on a
+    /// climb it cannot hold its speed on, and stalls where it cannot go on.
     /// </summary>
     public sealed class RunEstimate
     {
@@ -20,20 +21,35 @@ namespace CommsTablet.Core.Ahead
         /// <summary>The least speed a stretch is timed at, so a stop on the way cannot take forever.</summary>
         private const double SlowestTimed = 0.5;
 
+        /// <summary>Below this, in m/s, a train slowing on a climb has stalled.</summary>
+        private const double Stalled = 0.5;
+
+        /// <summary>A slow train on a climb is followed this closely, in meters: its pull changes fast with its speed.</summary>
+        private const double FineStep = 1, FineBelow = 8;
+
         private readonly double[] distances;
         private readonly double[] seconds;
         private readonly double[] speeds;
+        private readonly bool[] held;
 
-        private RunEstimate(double[] distances, double[] speeds, double[] seconds)
+        private RunEstimate(double[] distances, double[] speeds, double[] seconds, bool[] held, double? stallsAt)
         {
             this.distances = distances;
             this.speeds = speeds;
             this.seconds = seconds;
+            this.held = held;
+            StallsAt = stallsAt;
         }
 
+        /// <summary>Where the train's front comes to a stand on a climb; the times past it have no end.</summary>
+        public double? StallsAt { get; }
+
         /// <summary>Works out the run of a train whose front is at <paramref name="nose"/> on the profile's path, going at <paramref name="speedNow"/> m/s.</summary>
+        /// <param name="pull">What the train can pull; without it, it always speeds up at the set rate.</param>
+        /// <param name="sand">Whether it sands the rails where it has to.</param>
+        /// <param name="spare">How much more than nothing it must have in hand on a climb, as a grade (0.001 is 1 m in a km).</param>
         public static RunEstimate Compute(AheadProfile profile, double nose, double trainLength, double speedNow,
-            double acceleration = DefaultAcceleration, double braking = DefaultBraking)
+            double acceleration = DefaultAcceleration, double braking = DefaultBraking, TrainPull pull = null, bool sand = false, double spare = 0)
         {
             var end = profile.Path.Length;
             var steps = Math.Max(2, (int)Math.Ceiling((end - nose) / Step) + 1);
@@ -76,13 +92,114 @@ namespace CommsTablet.Core.Ahead
                 v[i] = Math.Min(v[i], Math.Sqrt(v[i + 1] * v[i + 1] + 2 * braking * (d[i + 1] - d[i])));
             v[0] = Math.Max(0, speedNow);
             var t = new double[count];
+            var held = new bool[count];
+            double? stallsAt = null;
             for (var i = 1; i < count; i++)
             {
                 var gap = d[i] - d[i - 1];
-                v[i] = Math.Min(v[i], Math.Sqrt(v[i - 1] * v[i - 1] + 2 * acceleration * gap));
+                if (stallsAt.HasValue)
+                {
+                    v[i] = 0;
+                    t[i] = double.PositiveInfinity;
+                    continue;
+                }
+                var free = Math.Sqrt(v[i - 1] * v[i - 1] + 2 * acceleration * gap);
+                if (pull != null && gap > 0)
+                {
+                    var can = Pulled(pull, v[i - 1], gap, Rise(profile, (d[i] + d[i - 1]) / 2, trainLength) + spare, acceleration, sand);
+                    // Slower than the driver would have it: the climb sets the speed, not a limit or a stop ahead.
+                    held[i] = can < v[i] && can < v[i - 1] + 0.01 && can < free;
+                    if (can < Stalled && can <= v[i - 1] && v[i] >= Stalled)
+                    {
+                        stallsAt = d[i - 1];
+                        v[i] = 0;
+                        t[i] = double.PositiveInfinity;
+                        continue;
+                    }
+                    free = Math.Min(free, can);
+                }
+                v[i] = Math.Min(v[i], free);
                 t[i] = t[i - 1] + (gap > 0 ? gap / Math.Max(SlowestTimed, (v[i] + v[i - 1]) / 2) : 0);
             }
-            return new RunEstimate(d, v, t);
+            return new RunEstimate(d, v, t, held, stallsAt);
+        }
+
+        // The speed a gap farther on, pulling as hard as the driver would and the train can.
+        private static double Pulled(TrainPull pull, double speed, double gap, double rise, double acceleration, bool sand)
+        {
+            for (var left = gap; left > 0;)
+            {
+                var step = speed < FineBelow ? Math.Min(FineStep, left) : left;
+                var square = speed * speed + 2 * Math.Min(acceleration, pull.Acceleration(speed, rise, sand)) * step;
+                if (square <= 0)
+                    return 0;
+                speed = Math.Sqrt(square);
+                left -= step;
+            }
+            return speed;
+        }
+
+        // The grade the whole train is on, as rise over run.
+        private static double Rise(AheadProfile profile, double front, double trainLength)
+        {
+            // Its own length, however short: right after a reversal the path behind the front is not the track behind the train.
+            var length = Math.Min(front, Math.Max(1, trainLength));
+            return length > 0 ? (profile.HeightAt(front) - profile.HeightAt(Behind(profile.Path, front, length))) / length : 0;
+        }
+
+        /// <summary>
+        /// Where on the path the train's rear stands while its front is at
+        /// <paramref name="front"/>. The path runs on from a reversal at the
+        /// end that then leads, where the rear was: until the train has run its
+        /// own length from there, its rear is still on the way it came by.
+        /// </summary>
+        public static double Behind(AheadPath path, double front, double trainLength)
+        {
+            var at = front - trainLength;
+            var stops = path.Stops;
+            for (var i = stops.Count - 1; i >= 0; i--)
+            {
+                var turn = stops[i].Distance;
+                if (stops[i].Kind != AheadStopKind.Reversal || turn >= front)
+                    continue;
+                if (at >= turn)
+                    break;
+                at = 2 * turn - trainLength - at;
+            }
+            return Math.Max(0, at);
+        }
+
+        /// <summary>
+        /// The slowest the train is held to by a climb between two distances,
+        /// in m/s; null where it keeps the speed its driver would.
+        /// </summary>
+        public double? SlowestHeld(double from, double to)
+        {
+            double? slowest = null;
+            for (var i = 0; i < distances.Length && distances[i] <= to; i++)
+            {
+                if (distances[i] >= from && held[i] && !(speeds[i] >= slowest))
+                    slowest = speeds[i];
+            }
+            return slowest;
+        }
+
+        /// <summary>
+        /// Whether the train makes the climbs ahead: run without sand, which
+        /// is what the times are for, and with it if that stalls. What was
+        /// <paramref name="told"/> last is held until the train has a little
+        /// in hand: with the sand too, if it was told that it stalls.
+        /// </summary>
+        public static HillCheck Hills(RunEstimate plain, Func<bool, double, RunEstimate> again, HillCall told)
+        {
+            var run = plain;
+            if (!run.StallsAt.HasValue && told != HillCall.Clear)
+                run = again(false, HillCheck.Held);
+            if (!run.StallsAt.HasValue)
+                return default;
+            var sanded = again(true, told == HillCall.Stalls ? HillCheck.Held : 0);
+            return sanded.StallsAt.HasValue ? new HillCheck(HillCall.Stalls, sanded.StallsAt.Value, run.StallsAt.Value)
+                : new HillCheck(HillCall.NeedsSand, run.StallsAt.Value, run.StallsAt.Value);
         }
 
         /// <summary>Seconds until the front of the train reaches a distance along the path.</summary>
@@ -101,6 +218,8 @@ namespace CommsTablet.Core.Ahead
                 return values[0];
             if (i >= distances.Length)
                 return values[values.Length - 1];
+            if (double.IsInfinity(values[i]))
+                return values[i];
             var t = (distance - distances[i - 1]) / (distances[i] - distances[i - 1]);
             return values[i - 1] + t * (values[i] - values[i - 1]);
         }
@@ -116,6 +235,7 @@ namespace CommsTablet.Core.Ahead
         TrackEnd,
         Reversal,
         Destination,
+        Signal,
     }
 
     /// <summary>Something ahead worth naming, at a distance along the path.</summary>

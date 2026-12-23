@@ -20,7 +20,7 @@ namespace CommsTablet.Map
         private static TrackNetwork network;
         private static float nextBuildAttempt;
         private static bool hooked;
-        private static Coroutine preparing;
+        private static Coroutine preparing, watching;
 
         internal static void Hook()
         {
@@ -60,6 +60,8 @@ namespace CommsTablet.Map
                     Main.Mod?.Logger.LogException("Map: the track network could not be read", e);
                     network = null;
                 }
+                if (network != null)
+                    AheadMemory.Restore(network);
                 return network;
             }
         }
@@ -75,7 +77,10 @@ namespace CommsTablet.Map
                 Forget();
                 var runner = SingletonBehaviour<CoroutineManager>.Instance;
                 if (runner != null)
+                {
                     preparing = runner.Run(PrepareLater());
+                    watching = runner.Run(AheadPull.Watch());
+                }
             }
             catch (Exception e)
             {
@@ -121,12 +126,16 @@ namespace CommsTablet.Map
         {
             if (preparing != null && SingletonBehaviour<CoroutineManager>.Instance != null)
                 SingletonBehaviour<CoroutineManager>.Instance.Stop(preparing);
-            preparing = null;
+            if (watching != null && SingletonBehaviour<CoroutineManager>.Instance != null)
+                SingletonBehaviour<CoroutineManager>.Instance.Stop(watching);
+            preparing = watching = null;
             network = null;
             nextBuildAttempt = 0f;
             BookletReader.Forget();
             TabletMap.Forget();
             TabletAhead.Forget();
+            AheadPull.Forget();
+            SignalsLink.Forget();
             Status.TabletTrainStatus.Forget();
             Status.TabletStationBoard.Forget();
         }

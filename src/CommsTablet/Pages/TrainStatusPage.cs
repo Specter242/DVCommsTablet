@@ -7,7 +7,7 @@ namespace CommsTablet.Pages
     /// <summary>
     /// A tab of the Train Status app (decision 25): CARS, the train drawn side
     /// on with each car's brakes and job and the picked car's details under
-    /// it, or CUTS, a card a cut. Both have the train's totals along the top. Drawn by <see cref="TabletTrainStatus"/>
+    /// it, or JOBS (CUTS until 1.1.0), a card for each taken job's next step and each cut. Both have the train's totals along the top. Drawn by <see cref="TabletTrainStatus"/>
     /// on the screen's layer for pages that draw themselves; it only reads.
     /// </summary>
     internal sealed class TrainStatusPage : TabletPage
@@ -25,7 +25,7 @@ namespace CommsTablet.Pages
 
         internal readonly Kind Shows;
 
-        /// <summary>The page of the list (CUTS) or of the drawn train (CARS) shown.</summary>
+        /// <summary>The page of the list (JOBS) or of the drawn train (CARS) shown.</summary>
         internal int ListPage;
 
         /// <summary>How many pages it had at the last pass.</summary>
@@ -53,7 +53,7 @@ namespace CommsTablet.Pages
 
         internal override string Name => "TRAIN STATUS";
 
-        internal override string Tab => Shows == Kind.Cars ? "CARS" : Shows == Kind.Spot ? "SPOT" : Shows == Kind.Service ? "SERVICE" : Shows == Kind.Overview ? "OVERVIEW" : "CUTS";
+        internal override string Tab => Shows == Kind.Cars ? "CARS" : Shows == Kind.Spot ? "SPOT" : Shows == Kind.Service ? "SERVICE" : Shows == Kind.Overview ? "OVERVIEW" : "JOBS";
 
         internal override string Label => "Train Status";
 

@@ -1,9 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+#if COMMS_TABLET
 using CommsTablet.Core.Tracks;
 
 namespace CommsTablet.Core.Routing
+#else
+using AIEngineer.Core.Tracks;
+
+namespace AIEngineer.Core.Routing
+#endif
 {
     /// <summary>What the router is asked: where the consist's ends are, how long it is, and where its leading end must stop.</summary>
     public sealed class RouteRequest
@@ -18,6 +24,8 @@ namespace CommsTablet.Core.Routing
 
         /// <summary>Coupler to coupler, in meters.</summary>
         public double TrainLength;
+
+        public ClimbCost Climb;
 
         /// <summary>Where the leading end stops.</summary>
         public TrackPosition Goal;
@@ -165,7 +173,13 @@ namespace CommsTablet.Core.Routing
         /// <summary>How many tracks back from an end the train's own cars are followed for a pull clear of a switch they stand across.</summary>
         private const int MaxUnderTrain = 64;
 
- public const double SidingPenalty = 350;
+        /// <summary>
+        /// What running through another yard's car track costs beyond its
+        /// length (<see cref="RouteRequest.SidingPenalty"/>): a way round by
+        /// the main line up to 350 m longer is taken instead. Less than a
+        /// reversal, so missing one car track is never worth backing up.
+        /// </summary>
+        public const double SidingPenalty = 350;
 
         /// <summary>
         /// What running through a passing siding costs beyond its length
@@ -303,6 +317,14 @@ namespace CommsTablet.Core.Routing
             var goalFromEnd = goalLength - GoalStop(goalLength);
             var blocked = request.Blocked;
             double goalSpanLow = request.Goal.Offset, goalSpanHigh = request.Goal.Offset;
+            // A point picked on a car is an implicit coupling in AI Engineer.
+            // The tablet names the exact car span and otherwise checks the whole approach.
+#if COMMS_TABLET
+            const bool implicitCoupling = false;
+#else
+            var implicitCoupling = blocked != null && !request.GoalCarSpan.HasValue
+                && blocked(goalTrack, request.Goal.Offset - 0.5, request.Goal.Offset + 0.5);
+#endif
             var hasGoalCarSpan = false;
             if (blocked != null && request.GoalCarSpan.HasValue)
             {
@@ -313,7 +335,7 @@ namespace CommsTablet.Core.Routing
             }
             bool ApproachBlocked(int track, double from, double to)
             {
-                if (blocked == null)
+                if (blocked == null || implicitCoupling)
                     return false;
                 if (!hasGoalCarSpan)
                     return blocked(track, from, to);
@@ -336,6 +358,12 @@ namespace CommsTablet.Core.Routing
                     return 0;
                 var p = graph.EndPoint(TrackOf(node), EndOf(node));
                 return Math.Min(p.DistanceTo(goalStart) + goalFromStart, p.DistanceTo(goalEnd) + goalFromEnd);
+            }
+
+            double Running(ConsistEnd leader, int track, double from, double to)
+            {
+                var distance = Math.Abs(to - from);
+                return distance + Shove(leader, distance) + request.Climb.Extra(graph, track, from, to);
             }
 
             void Relax(int node, double cost, int parent, StepKind kind, ConsistEnd startEnd, TrackLink link)
@@ -368,12 +396,11 @@ namespace CommsTablet.Core.Routing
                     && (!request.LastLeader.HasValue || request.LastLeader.Value == end)
                     && (Math.Abs(directStop - p.Offset) <= StartMargin || !ApproachBlocked(p.Track, ahead, directStop)))
                 {
-                    var direct = Math.Abs(directStop - p.Offset);
-                    Relax(goalNode, direct + Shove(end, direct), -1, StepKind.Start, end, default);
+                    Relax(goalNode, Running(end, p.Track, p.Offset, directStop), -1, StepKind.Start, end, default);
                 }
                 // The node for this start: the leading end at the exit of its track.
                 if (!barred)
-                    Relax(Node(p.Track, exit, end), toExit + Shove(end, toExit), -1, StepKind.Start, end, default);
+                    Relax(Node(p.Track, exit, end), Running(end, p.Track, p.Offset, exitOffset), -1, StepKind.Start, end, default);
             }
             if (!anyStart)
             {
@@ -544,13 +571,12 @@ namespace CommsTablet.Core.Routing
                         var stop = GoalStop(entry);
                         if (!ApproachBlocked(link.Track, entry, stop))
                         {
-                            var dist = Math.Abs(stop - entry);
-                            Relax(goalNode, state.Cost + dist + Shove(leader, dist) + penalty, node, StepKind.Traverse, default, link);
+                            Relax(goalNode, state.Cost + Running(leader, link.Track, entry, stop) + penalty, node, StepKind.Traverse, default, link);
                         }
                     }
 
                     if (blocked == null || !blocked(link.Track, 0, graph.Length(link.Track)))
-                        Relax(Node(link.Track, link.End.Other(), leader), state.Cost + graph.Length(link.Track) + Shove(leader, graph.Length(link.Track)) + through, node, StepKind.Traverse, default, link);
+                        Relax(Node(link.Track, link.End.Other(), leader), state.Cost + Running(leader, link.Track, entry, graph.OffsetOf(link.Track, link.End.Other())) + through, node, StepKind.Traverse, default, link);
 
                     if (!request.AllowReversals)
                         continue;

@@ -12,6 +12,7 @@ namespace CommsTablet.Status
     /// as the detail pages. Each card is a single large touch target.</summary>
     internal static class TabletOverview
     {
+        private static readonly Color Over = Hex("ff7b5c");
         private static Look small, value, speed;
 
         internal static void Draw(TrainStatusPage page, TrainView train)
@@ -28,12 +29,17 @@ namespace CommsTablet.Status
             var now = ahead == null ? "—" : Core.Units.UnitFormat.SpeedText(Math.Abs(ahead.Train.Speed) * 3.6, us);
             var limit = ahead?.Profile.KmhAt(ahead.Nose) ?? 0;
             var restriction = limit > 0 ? $"Limit {Core.Units.UnitFormat.LimitText(limit, us)}" : "Limit unavailable";
+            if (ahead != null && ahead.OverKmh > 0)
+            {
+                now = Tint(now, Over);
+                restriction = $"Over the limit, {Core.Units.UnitFormat.LimitText(ahead.OverKmh, us)}" + (ahead.OverKmh < limit ? " at the rear" : "");
+            }
             var next = "No lower limit shown";
             if (ahead?.Profile.NextDrop(ahead.Nose) is Core.Ahead.LimitRun drop)
                 next = $"{Core.Units.UnitFormat.LimitText(drop.Kmh, us)} in {TabletAhead.Km(drop.From - ahead.Nose)}";
             Tile(16, 142, 454, "SPEED", now, restriction, null, true);
             Tile(482, 142, 582, "NEXT LOWER LIMIT", ahead == null ? "—" : next,
-                ahead == null ? "Board a train to see the line" : $"Grade {ahead.Profile.GradeAt(ahead.Nose):+0.0;-0.0;0.0} %", null);
+                ahead == null ? "Board a train to see the line" : $"Grade {ahead.Profile.GradeAt(ahead.Nose):+0.0;-0.0;0.0} %" + (TabletAhead.HillText(ahead) is string hill ? "   ·   " + hill : ""), null);
 
             var points = "No switch ahead";
             if (ahead != null)
@@ -74,6 +80,8 @@ namespace CommsTablet.Status
                 page.LastStatus = warning.Value.Text;
             if (ahead?.Obstruction is double gap)
                 page.LastStatus = "Standing cars on route in " + TabletAhead.Km(gap);
+            if (ahead?.Moving is Core.Ahead.MovingTrain other && (other.Coming || !(ahead.Obstruction < other.Meters)))
+                page.LastStatus = TabletAhead.MovingText(other);
 
             void Tile(float x, float y, float width, string title, string reading, string note, TrainStatusPage.Kind? target, bool large = false)
             {

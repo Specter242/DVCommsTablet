@@ -214,6 +214,9 @@ namespace CommsTablet.Status
             ground = art.yMax;
             Fill(new Rect(card.x + 12, ground, 660, 3), Rail);
             var loco = LocoOutline.Of(unit.Car);
+            // Deleted since the train was read.
+            if (loco == null)
+                return;
             var tender = unit.Shape == LocoShape.Steam ? LocoOutline.Of(unit.Tender) : null;
             const float Gap = 0.9f;
             var length = loco.Length + (tender != null ? Gap + tender.Length : 0);

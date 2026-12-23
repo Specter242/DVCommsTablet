@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
 
+#if COMMS_TABLET
 namespace CommsTablet.Core.Tracks
+#else
+namespace AIEngineer.Core.Tracks
+#endif
 {
     /// <summary>
     /// Speed limits from curvature, by the table Derail Valley's sign
@@ -43,6 +47,17 @@ namespace CommsTablet.Core.Tracks
             if (area2 < 1e-9)
                 return double.PositiveInfinity;
             return ab * bc * ca / (2 * area2);
+        }
+
+        /// <summary>How far a line turns from its first stretch to its last, radians, 0 to pi.</summary>
+        public static double Turn(IReadOnlyList<MapPoint> points)
+        {
+            var n = points.Count;
+            if (n < 3)
+                return 0;
+            double ax = points[1].X - points[0].X, az = points[1].Z - points[0].Z;
+            double bx = points[n - 1].X - points[n - 2].X, bz = points[n - 1].Z - points[n - 2].Z;
+            return Math.Abs(Math.Atan2(ax * bz - az * bx, ax * bx + az * bz));
         }
 
         /// <summary>

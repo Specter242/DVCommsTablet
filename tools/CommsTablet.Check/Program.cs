@@ -97,6 +97,7 @@ namespace CommsTablet.Check
                 Benchmarks.Run();
             TrainStatusChecks.Run(Check, mods);
             SpotChecks.Run(Check);
+            JobChecks.Run(Check);
             ServiceChecks.Run(Check);
             BoardChecks.Run(Check);
             UnitChecks.Run(Check, mods);
@@ -249,6 +250,9 @@ namespace CommsTablet.Check
         // The tablet is a stock gadget item (decision 18): the members its build, its use, and the retirement of guests' tablets use.
         private static void Mounting()
         {
+            Check(AccessTools.DeclaredMethod(typeof(DV.Customization.Gadgets.Mount), "GetAttachmentPositions",
+                    new[] { typeof(DV.Customization.Gadgets.GadgetBase) })?.ReturnType == typeof(DV.Customization.Gadgets.AttachmentPosition[]),
+                "the large mount's attachment positions for left and right placement");
             var item = typeof(DV.Customization.Gadgets.GadgetItem);
             Check(AccessTools.Field(item, "gadgetPrefab")?.FieldType == typeof(DV.Customization.Gadgets.GadgetBase)
                   && AccessTools.Field(item, "onlyPlaceInOneAxis")?.FieldType == typeof(bool),

@@ -2,7 +2,11 @@ using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
+#if COMMS_TABLET
 namespace CommsTablet.Core.Booklet
+#else
+namespace AIEngineer.Core.Booklet
+#endif
 {
     /// <summary>
     /// The game's name for a yard track: "[Y]_[SM]_[A-04-S]" is the Steel
@@ -32,9 +36,7 @@ namespace CommsTablet.Core.Booklet
             if (string.IsNullOrEmpty(name))
                 return false;
             var m = Pattern.Match(name);
-            if (!m.Success)
-                return false;
-            if (!int.TryParse(m.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+            if (!m.Success || !int.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
                 return false;
             parsed = new YardTrackName(m.Groups[1].Value, m.Groups[2].Value, number, m.Groups[4].Value);
             return true;

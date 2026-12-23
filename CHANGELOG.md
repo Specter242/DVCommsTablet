@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (2026-12-23)
+
+- With AI Engineer 0.21.0, use Engineers → Jobs to plan a freight move or hand the job to a crew.
+- Attach the tablet to a Sticky Pad or either side of a large mount.
+- Pick rural Passenger Jobs stops by name on the map and see them in Track Ahead.
+- **Track Ahead: climbs.** Warns "Needs sand" or "Stalls" before a climb your train can't make, and shows the speed you'll be down to once it has seen your loco pull at full throttle.
+- **Track Ahead: braking.** Says when to brake for a lower limit, a stop or standing cars. Your speed turns red over the limit.
+- **Track Ahead: traffic.** Shows a moving train on the line ahead and, with DV Signals, the next signal and whether it is at stop.
+- **Train Status: JOBS tab.** What each job you've taken needs next, its bonus time left, and LINE UP to the cars to fetch. It replaces CUTS, which is below the jobs.
+- **Map: AVOID.** Keeps routes off a track you pick, unless there is no other clear way.
+- **Spawn: RECENT.** The last nine locos and cars you chose.
+- Your destination and Track Ahead's distance are kept with your save.
+- Fixed some tracks on a station's overview opening the yard beside them instead of being picked.
+
 ## 1.0.1 (2026-12-22)
 
 - **Track Ahead:** finds another way when cars come to stand on the route, and always names the next lower limit.

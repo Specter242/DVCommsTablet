@@ -1,10 +1,37 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+#if COMMS_TABLET
 using CommsTablet.Core.Tracks;
 
 namespace CommsTablet.Core.Booklet
+#else
+using AIEngineer.Core.Tracks;
+
+namespace AIEngineer.Core.Booklet
+#endif
 {
+    /// <summary>
+    /// A page's touch grid. The game divides its touch screen by the grid
+    /// (<c>TouchscreenBase.sectionSize</c>: the collider's size over
+    /// <c>gridSize</c>), so a cell is the touch area over the grid, not a
+    /// fixed 50. The touch area is the item's, the same whatever the grid:
+    /// the route map's whole 1,600 x 1,600 canvas (stock, 32 cells of 50;
+    /// Double Track's rebuilt map, 40 of 40), a booklet page's middle
+    /// 1,150 x 1,550 of its 1,238 x 1,641 (23 x 31 cells of 50).
+    /// </summary>
+    public static class TouchGrid
+    {
+        /// <summary>The middle of cell (<paramref name="column"/>, <paramref name="row"/>) of a touch area
+        /// <paramref name="width"/> by <paramref name="height"/>, from the area's middle, x right and y up.</summary>
+        public static (double X, double Y) CellMiddle(double width, double height, int columns, int rows, int column, int row)
+        {
+            if (columns <= 0 || rows <= 0)
+                throw new ArgumentOutOfRangeException(columns <= 0 ? nameof(columns) : nameof(rows), "a touch grid has at least one cell each way");
+            return ((column + 0.5) * width / columns - width / 2, (row + 0.5) * height / rows - height / 2);
+        }
+    }
+
     /// <summary>
     /// One piece of a page's schematic as the game's render draws it: a
     /// sprite in a box, in the schematic's own units (a cell is 50), x to the
@@ -219,13 +246,19 @@ namespace CommsTablet.Core.Booklet
     /// </summary>
     public sealed class SchematicRun
     {
-        internal SchematicRun(RunEnd start, RunEnd end, MapPoint[] points, string capsule, List<SchematicBadge> badges)
+        private readonly double[] badgeAlongs;
+
+        internal SchematicRun(RunEnd start, RunEnd end, MapPoint[] points, string capsule, List<SchematicBadge> badges,
+                              double capsuleFrom = 0, double capsuleTo = 0, double[] badgeAlongs = null)
         {
             Start = start;
             End = end;
             Points = points;
             Capsule = capsule;
             Badges = badges;
+            CapsuleFrom = capsuleFrom;
+            CapsuleTo = capsuleTo;
+            this.badgeAlongs = badgeAlongs;
             var length = 0.0;
             for (var i = 1; i < points.Length; i++)
                 length += points[i - 1].DistanceTo(points[i]);
@@ -242,8 +275,34 @@ namespace CommsTablet.Core.Booklet
         /// <summary>The yard letter, if the run is drawn as a yard's capsule (an overview stands a capsule for a yard).</summary>
         public string Capsule { get; }
 
+        /// <summary>Distance along the run (schematic units) where the yard's drawn capsule starts; 0 if not a capsule.</summary>
+        public double CapsuleFrom { get; }
+
+        /// <summary>Distance along the run (schematic units) where the yard's drawn capsule ends; 0 if not a capsule.</summary>
+        public double CapsuleTo { get; }
+
         /// <summary>The badges on it: the track's number, or the capsule's letter.</summary>
         public IReadOnlyList<SchematicBadge> Badges { get; }
+
+        internal double BadgeAlong(int index) =>
+            badgeAlongs != null && index >= 0 && index < badgeAlongs.Length
+                ? badgeAlongs[index]
+                : Nearest(Badges[index].X, Badges[index].Y).Along;
+
+        internal SchematicRun Slice(double from, double to, RunEnd start, RunEnd end, string capsule, List<SchematicBadge> badges, double[] sliceBadgeAlongs = null)
+        {
+            var raw = Between(from, to);
+            var pts = new List<MapPoint>(raw.Length);
+            foreach (var p in raw)
+                if (pts.Count == 0 || pts[pts.Count - 1].DistanceTo(p) > 1e-6)
+                    pts.Add(p);
+            if (pts.Count == 1)
+                pts.Add(raw[raw.Length - 1]);
+            var len = 0.0;
+            for (var i = 1; i < pts.Count; i++)
+                len += pts[i - 1].DistanceTo(pts[i]);
+            return new SchematicRun(start, end, pts.ToArray(), capsule, badges, 0, capsule != null ? len : 0, sliceBadgeAlongs);
+        }
 
         /// <summary>The point at a distance along it, page units, and the way it runs there.</summary>
         public (MapPoint At, MapPoint Heading) PointAt(double along)
@@ -631,12 +690,18 @@ namespace CommsTablet.Core.Booklet
         private static SchematicRun Walk(List<Piece> pieces, Dictionary<(long, long), List<(int Piece, int Dir)>> at, int from, int dir, out (int Piece, int Dir) last)
         {
             var start = pieces[from];
-            var points = new List<MapPoint> { start.Point, start.EndPoints[dir] };
+            var first = start.Kind == PieceKind.Exit ? start.EndPoints[(dir + 2) % 4] : start.Point;
+            var points = new List<MapPoint> { first, start.EndPoints[dir] };
+            var along = first.DistanceTo(start.EndPoints[dir]);
             var badges = new List<SchematicBadge>();
+            var badgeAlongs = new List<double>();
             if (start.Badge != null)
+            {
                 badges.Add(start.Badge);
+                badgeAlongs.Add(0);
+            }
             string capsule = null;
-            var capsuleRun = false;
+            double capFrom = -1, capTo = -1;
             int cur = from, d = dir;
             RunEnd end = new RunEnd(RunEndKind.Open);
             last = (-1, -1);
@@ -652,11 +717,17 @@ namespace CommsTablet.Core.Booklet
                 // Where lines cross at a point, the one that carries on the way this one comes.
                 var (np, nd) = next.Count == 1 ? next[0] : next.OrderByDescending(x => Onward(pieces, points, x.Piece, x.Dir)).First();
                 var piece = pieces[np];
-                if (piece.Badge != null && !badges.Contains(piece.Badge))
-                    badges.Add(piece.Badge);
                 if (piece.Kind != PieceKind.Pass)
                 {
-                    points.Add(piece.Kind == PieceKind.Exit ? piece.EndPoints[(nd + 2) % 4] : piece.Point);
+                    var endPt = piece.Kind == PieceKind.Exit ? piece.EndPoints[(nd + 2) % 4] : piece.Point;
+                    var segLen = points[points.Count - 1].DistanceTo(endPt);
+                    if (piece.Badge != null && !badges.Contains(piece.Badge))
+                    {
+                        badges.Add(piece.Badge);
+                        badgeAlongs.Add(along + segLen);
+                    }
+                    along += segLen;
+                    points.Add(endPt);
                     last = (np, nd);
                     end = piece.Kind switch
                     {
@@ -669,10 +740,30 @@ namespace CommsTablet.Core.Booklet
                 }
                 var link = Array.FindIndex(piece.Links, l => l.A == nd || l.B == nd);
                 if (link < 0)
+                {
+                    if (piece.Badge != null && !badges.Contains(piece.Badge))
+                    {
+                        badges.Add(piece.Badge);
+                        badgeAlongs.Add(along);
+                    }
                     break;
+                }
                 var od = piece.Links[link].A == nd ? piece.Links[link].B : piece.Links[link].A;
-                capsuleRun |= piece.Capsule;
-                points.Add(piece.EndPoints[od]);
+                var nextPt = piece.EndPoints[od];
+                var stepLen = points[points.Count - 1].DistanceTo(nextPt);
+                if (piece.Capsule)
+                {
+                    if (capFrom < 0)
+                        capFrom = along;
+                    capTo = along + stepLen;
+                }
+                if (piece.Badge != null && !badges.Contains(piece.Badge))
+                {
+                    badges.Add(piece.Badge);
+                    badgeAlongs.Add(along + stepLen * 0.5);
+                }
+                along += stepLen;
+                points.Add(nextPt);
                 cur = np;
                 d = od;
             }
@@ -683,11 +774,22 @@ namespace CommsTablet.Core.Booklet
                 PieceKind.Exit => new RunEnd(RunEndKind.Exit),
                 _ => new RunEnd(RunEndKind.Badge),
             };
-            if (start.Kind == PieceKind.Exit)
-                points[0] = start.EndPoints[(dir + 2) % 4];
-            if (capsuleRun)
-                capsule = badges.Select(b => b.Text).FirstOrDefault(t => t.Length > 0 && char.IsLetter(t[0])) ?? "";
-            return new SchematicRun(startEnd, end, Dedupe(points), capsule, badges);
+            if (capFrom >= 0)
+            {
+                for (var i = 0; i < badges.Count; i++)
+                {
+                    var t = badges[i].Text;
+                    if (badgeAlongs[i] >= capFrom && badgeAlongs[i] <= capTo && t.Length > 0 && char.IsLetter(t[0]))
+                    {
+                        capsule = t;
+                        break;
+                    }
+                }
+                if (capsule == null)
+                    capsule = badges.Select(b => b.Text).FirstOrDefault(t => t.Length > 0 && char.IsLetter(t[0])) ?? "";
+            }
+            return new SchematicRun(startEnd, end, Dedupe(points), capsule, badges,
+                capFrom >= 0 ? capFrom : 0, capFrom >= 0 ? capTo : 0, badgeAlongs.ToArray());
         }
 
         /// <summary>How nearly a piece, entered by an end, carries on the line's last way: the cosine between them.</summary>

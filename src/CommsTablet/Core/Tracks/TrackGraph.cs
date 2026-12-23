@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
 
+#if COMMS_TABLET
 namespace CommsTablet.Core.Tracks
+#else
+namespace AIEngineer.Core.Tracks
+#endif
 {
     /// <summary>An end of a track: Start is its curve's first point (offset 0), End its last (offset = length).</summary>
     public enum TrackEnd : byte
@@ -125,6 +129,7 @@ namespace CommsTablet.Core.Tracks
     /// </summary>
     public sealed class TrackGraph
     {
+        private readonly double[][] grades;
         private readonly double[] lengths;
         private readonly MapPoint[] endPoints;
         private readonly TrackLink[][] links;
@@ -134,8 +139,9 @@ namespace CommsTablet.Core.Tracks
         private readonly bool[] sidings;
 
         internal TrackGraph(double[] lengths, MapPoint[] endPoints, TrackLink[][] links, SpeedLimitProfile[] limits, JunctionInfo[] junctions,
-            int[] yards, bool[] sidings)
+            int[] yards, bool[] sidings, double[][] grades)
         {
+            this.grades = grades;
             this.lengths = lengths;
             this.endPoints = endPoints;
             this.links = links;
@@ -148,9 +154,36 @@ namespace CommsTablet.Core.Tracks
         /// <summary>Which of two tracks side by side a train should take.</summary>
         public LinePreference Preference { get; internal set; }
 
+        /// <summary>Join a stationary bridge without changing snapshots held by planning workers.</summary>
+        public TrackGraph WithAlignedBridge(int bridge, int front, TrackEnd frontEnd, int rear, TrackEnd rearEnd)
+        {
+            if (front == rear || bridge == front || bridge == rear ||
+                Links(bridge, TrackEnd.Start).Length != 0 || Links(bridge, TrackEnd.End).Length != 0 ||
+                Links(front, frontEnd).Length != 0 || Links(rear, rearEnd).Length != 0)
+                return this;
+
+            var joined = (TrackLink[][])links.Clone();
+            var points = (MapPoint[])endPoints.Clone();
+            var speeds = (SpeedLimitProfile[])limits.Clone();
+            speeds[bridge] = new SpeedLimitProfile(new[] { 0.0 }, new[] { 5.0 / 3.6 });
+            Connect(TrackEnd.Start, front, frontEnd);
+            Connect(TrackEnd.End, rear, rearEnd);
+            return new TrackGraph(lengths, points, joined, speeds, junctions, yards, sidings, grades) { Preference = Preference };
+
+            void Connect(TrackEnd end, int approach, TrackEnd approachEnd)
+            {
+                var index = bridge * 2 + (int)end;
+                points[index] = EndPoint(approach, approachEnd);
+                joined[index] = new[] { new TrackLink(approach, approachEnd, TrackLink.NoJunction, 0) };
+                joined[approach * 2 + (int)approachEnd] = new[] { new TrackLink(bridge, end, TrackLink.NoJunction, 0) };
+            }
+        }
+
         public int TrackCount => lengths.Length;
 
         public int JunctionCount => junctions.Length;
+
+        internal double[] Grades(int track) => grades[track];
 
         public double Length(int track) => lengths[track];
 
@@ -162,6 +195,10 @@ namespace CommsTablet.Core.Tracks
         public TrackLink[] Links(int track, TrackEnd end) => links[track * 2 + (int)end];
 
         public SpeedLimitProfile Limits(int track) => limits[track];
+
+        /// <summary>The same network under other limits, one profile a track.</summary>
+        internal TrackGraph WithLimits(SpeedLimitProfile[] newLimits) =>
+            new TrackGraph(lengths, endPoints, links, newLimits, junctions, yards, sidings, grades) { Preference = this.Preference };
 
         public JunctionInfo Junction(int junction) => junctions[junction];
 
@@ -194,6 +231,7 @@ namespace CommsTablet.Core.Tracks
     /// <summary>Builds a <see cref="TrackGraph"/> from tracks, plain joints, and switches.</summary>
     public sealed class TrackGraphBuilder
     {
+        private readonly List<double[]> grades = new List<double[]>();
         private readonly List<double> lengths = new List<double>();
         private readonly List<MapPoint> endPoints = new List<MapPoint>();
         private readonly List<SpeedLimitProfile> limits = new List<SpeedLimitProfile>();
@@ -204,10 +242,12 @@ namespace CommsTablet.Core.Tracks
         private readonly List<LineRole> roles = new List<LineRole>();
         private readonly List<MapPoint[]> lines = new List<MapPoint[]>();
 
-        public int AddTrack(double length, MapPoint start, MapPoint end, SpeedLimitProfile limit = null)
+        /// <summary>Optional grades are rise/run toward End over equal-length sections.</summary>
+        public int AddTrack(double length, MapPoint start, MapPoint end, SpeedLimitProfile limit = null, double[] grades = null)
         {
             if (!(length > 0))
                 throw new ArgumentOutOfRangeException(nameof(length), length, "A track needs a positive length.");
+            this.grades.Add(grades != null && grades.Length > 0 ? (double[])grades.Clone() : null);
             lengths.Add(length);
             endPoints.Add(start);
             endPoints.Add(end);
@@ -276,7 +316,7 @@ namespace CommsTablet.Core.Tracks
             var linkArrays = new TrackLink[links.Count][];
             for (var i = 0; i < links.Count; i++)
                 linkArrays[i] = links[i].ToArray();
-            var graph = new TrackGraph(lengths.ToArray(), endPoints.ToArray(), linkArrays, limits.ToArray(), junctions.ToArray(), yards.ToArray(), sidings.ToArray());
+            var graph = new TrackGraph(lengths.ToArray(), endPoints.ToArray(), linkArrays, limits.ToArray(), junctions.ToArray(), yards.ToArray(), sidings.ToArray(), grades.ToArray());
             graph.Preference = LinePreference.Find(graph, roles, lines);
             return graph;
         }

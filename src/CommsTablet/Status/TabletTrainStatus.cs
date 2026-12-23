@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using CommsTablet.Core.Consist;
+using CommsTablet.Core.Jobs;
 using CommsTablet.Pages;
 using CommsTablet.Tablet;
 using UnityEngine;
@@ -59,7 +60,9 @@ namespace CommsTablet.Status
         internal static float OverviewRightForTest => StripLeft + StripWidth;
         internal static Rect NextPlateForTest => Next;
         internal static Rect PrevPlateForTest => Prev;
-        /// <summary>The LINE UP plate of the cut <paramref name="onPage"/>th on the CUTS page shown (#338).</summary>
+        /// <summary>The job guide's cards as the last pass drew them; the cuts' come after them (#497).</summary>
+        internal static IReadOnlyList<JobCard> JobsForTest => jobs;
+        /// <summary>The LINE UP plate of the card <paramref name="onPage"/>th on the JOBS page shown (#338).</summary>
         internal static Rect LineUpPlateForTest(int onPage) => new Rect(Left + Width - 152, CutsTop + onPage * CutStep + 10, 140, 56);
 #endif
 
@@ -73,6 +76,8 @@ namespace CommsTablet.Status
             lefts.Clear();
             shownFirst = 0;
             shownLast = -1;
+            jobs.Clear();
+            JobGuide.Forget();
             TrainStatusReader.Forget();
             TabletSpot.Forget();
             TabletService.Forget();
@@ -89,7 +94,14 @@ namespace CommsTablet.Status
             page.LastStatus = why ?? "";
             if (shown == null)
             {
-                Label(new Rect(60, 340, 960, 80), why, Centered(SoftText));
+                // The taken jobs are the player's, train or no train (#497).
+                if (page.Shows == TrainStatusPage.Kind.Cuts)
+                {
+                    Label(new Rect(60, 146, 960, 80), why, Centered(SoftText));
+                    Jobs(page, null);
+                }
+                else
+                    Label(new Rect(60, 340, 960, 80), why, Centered(SoftText));
                 return;
             }
             page.LastStatus = shown.BrakeIssue ?? BrakeStatus(shown);
@@ -129,7 +141,7 @@ namespace CommsTablet.Status
                     page.LastStatus = TabletSpot.StatusLine() ?? page.LastStatus;
             }
             else
-                Cuts(page, shown);
+                Jobs(page, shown);
         }
 
         private static string BrakeStatus(TrainView v)
@@ -773,22 +785,100 @@ namespace CommsTablet.Status
             words.Append(text);
         }
 
-        // ---- CUTS ------------------------------------------------------------
+        // ---- JOBS ------------------------------------------------------------
 
-        private static void Cuts(TrainStatusPage page, TrainView v)
+        private static readonly List<JobCard> jobs = new List<JobCard>();
+
+        /// <summary>The taken jobs' next steps (#497), then the train's cuts from the loco end.</summary>
+        private static void Jobs(TrainStatusPage page, TrainView v)
         {
+            JobGuide.Read(v, jobs);
+            var cuts = v?.Cuts.Count ?? 0;
             var list = page.ListPage;
-            page.ListPages = StatusPages.Clamp(v.Cuts.Count, CutsPerPage, ref list);
+            page.ListPages = StatusPages.Clamp(jobs.Count + cuts, CutsPerPage, ref list);
             page.ListPage = list;
             for (var i = 0; i < CutsPerPage; i++)
             {
                 var index = page.ListPage * CutsPerPage + i;
-                if (index >= v.Cuts.Count)
+                var r = new Rect(Left, CutsTop + i * CutStep, Width, CutHeight);
+                if (index < jobs.Count)
+                    StepCard(page, v, jobs[index], r);
+                else if (index < jobs.Count + cuts)
+                    CutCard(page, v, v.Cuts[index - jobs.Count], r);
+                else
                     break;
-                CutCard(page, v, v.Cuts[index], new Rect(Left, CutsTop + i * CutStep, Width, CutHeight));
             }
-            var count = Count(v.Cuts.Count, "cut", "cuts");
-            Paging(page, page.ListPages > 1 ? $"Page {page.ListPage + 1} of {page.ListPages}   ·   {count}, from the loco end" : $"{count}, from the loco end");
+            words.Length = 0;
+            if (page.ListPages > 1)
+                words.Append($"Page {page.ListPage + 1} of {page.ListPages}   ·   ");
+            if (jobs.Count > 0)
+                words.Append(Count(jobs.Count, "job step", "job steps"));
+            if (cuts > 0)
+                words.Append(jobs.Count > 0 ? ", then " : "").Append(Count(cuts, "cut", "cuts")).Append(", from the loco end");
+            Paging(page, words.Length > 0 ? words.ToString() : "No job taken");
+        }
+
+        private static void StepCard(TrainStatusPage page, TrainView v, JobCard card, Rect r)
+        {
+            Box(r, TabletSkin.Card);
+            // A train Track Ahead follows is routed up to the cars, as LINE UP takes a cut to its next track.
+            var routed = card.Step == JobStepKind.Fetch && card.Track >= 0 && v != null && v.Where != TrainWhere.Nearby;
+            if (routed && Button(new Rect(r.xMax - 152, r.y + 10, 140, 56), "LINE UP", Plate))
+            {
+                var goal = JobGuide.GoalFor(card);
+                if (goal != null)
+                {
+                    Map.TabletAhead.LineUp(goal);
+                    page.Open(null);
+                }
+            }
+            r.width -= routed ? 156f : 0f;
+            Fill(new Rect(r.x + 3, r.y + 3, 10, r.height - 6), KindColor(card.Kind));
+            words.Length = 0;
+            words.Append("<b>").Append(card.JobId).Append("</b>  ").Append(Tint(card.Kind, Soft));
+            Label(new Rect(r.x + 28, r.y + 4, r.width - 260, 38), words.ToString(), CutText);
+            Label(new Rect(r.xMax - 228, r.y + 4, 214, 38), TimeWords(card.SecondsLeft), Soft22.With(TextAnchor.MiddleRight));
+            words.Length = 0;
+            var cars = Count(card.LogicCars.Count, "car", "cars");
+            switch (card.Step)
+            {
+                case JobStepKind.HandIn:
+                    words.Append("Every task done: hand the booklet in at a station office");
+                    break;
+                case JobStepKind.Load:
+                case JobStepKind.Unload:
+                    words.Append(card.Step == JobStepKind.Load ? "Load " : "Unload ").Append(cars).Append(" at ").Append(card.From ?? "the machine's track");
+                    break;
+                case JobStepKind.MoveOn:
+                    words.Append("Move ").Append(cars).Append(" all the way onto ").Append(card.To ?? "the track");
+                    break;
+                case JobStepKind.Couple:
+                    words.Append("Couple the job's ").Append(cars).Append(" together at ").Append(card.To ?? "the track");
+                    break;
+                case JobStepKind.HandBrake:
+                    words.Append("Set a hand brake on the cars at ").Append(card.To ?? "the track");
+                    break;
+                case JobStepKind.Rerail:
+                    words.Append("Rerail ").Append(cars);
+                    if (card.To != null)
+                        words.Append(", for ").Append(card.To);
+                    break;
+                default:
+                    words.Append("Fetch ").Append(cars).Append(card.From != null ? " at " + card.From : " on the line");
+                    if (card.To != null)
+                        words.Append(", for ").Append(card.To);
+                    break;
+            }
+            if (card.Mass > 0)
+                words.Append(Tint("  ·  ", Dim)).Append(Tonnes(card.Mass)).Append(Tint("  ·  ", Dim)).Append(Meters(card.Length));
+            Label(new Rect(r.x + 28, r.y + 40, r.width - 42, 32), words.ToString(), RowText);
+        }
+
+        /// <summary>The bonus time left, in the alarm color once it is over and amber under five minutes.</summary>
+        private static string TimeWords(double seconds)
+        {
+            var text = JobSteps.TimeLeft(seconds);
+            return text == null ? "" : seconds < 60 ? Tint(text, Alarm) : seconds < 300 ? Tint(text, Brass2) : text;
         }
 
         private static void CutCard(TrainStatusPage page, TrainView v, Cut cut, Rect r)
@@ -811,6 +901,9 @@ namespace CommsTablet.Status
                 words.Append("  ").Append(Tint(cut.Kind ?? "Job", Soft));
                 if (cut.State != null)
                     words.Append(Tint(" · " + cut.State, Soft));
+                var left = TimeWords(cut.SecondsLeft);
+                if (left.Length > 0)
+                    words.Append(Tint(" · ", Soft)).Append(left);
             }
             Label(new Rect(r.x + 28, r.y + 4, r.width - 260, 38), words.ToString(), CutText);
             var span = cut.Count == 1 ? $"car {cut.First + 1}" : $"cars {cut.First + 1}–{cut.Last + 1}";
@@ -899,9 +992,12 @@ namespace CommsTablet.Status
 
         private static Color KindColor(Cut cut)
         {
-            if (cut.JobId == null)
-                return cut.AllLocos ? Brass : Dim;
-            switch (cut.Kind)
+            return cut.JobId == null ? (cut.AllLocos ? Brass : Dim) : KindColor(cut.Kind);
+        }
+
+        private static Color KindColor(string kind)
+        {
+            switch (kind)
             {
                 case "Freight haul":
                     return FreightHaul;

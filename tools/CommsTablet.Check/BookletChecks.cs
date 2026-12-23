@@ -27,6 +27,7 @@ namespace CommsTablet.Check
             PageGeometryChecks();
             SchematicChecks();
             BookletMatchChecks();
+            CapsuleNeighborChecks();
             JunctionAndRoutingChecks();
         }
 
@@ -564,6 +565,100 @@ namespace CommsTablet.Check
             var badBooklet = Booklet.Build(new[] { badBadgeSrc }, graph, nameOf);
             check(badBooklet.Stats.BadgesChecked == 1 && badBooklet.Stats.BadgesAgree == 0 && badBooklet.Stats.Problems.Count == 1,
                 "Booklet: MatchStats records a problem when a track badge disagrees with the matched run", badBooklet.Stats.ToString());
+        }
+
+        /// <summary>From AI Engineer's test of its d6358fb: a yard's capsule on an overview takes no press meant for a track that joins it.</summary>
+        private static void CapsuleNeighborChecks()
+        {
+            SchematicTile T(string sprite, double x, double y, double rot) => new SchematicTile(sprite, x, y, rot, 50, 50);
+
+            // Overview modeled after CME-A: a switch leads into yard C's capsule, which exits directly
+            // into an overview loop track A3L (no switch between C and A3L) that loops back to the second
+            // switch, running parallel 50 units below the capsule.
+            var b = new TrackGraphBuilder();
+            var names = new List<string>();
+            int Add(string name, double len, MapPoint s, MapPoint e) { names.Add(name); return b.AddTrack(len, s, e); }
+
+            var west = Add("West", 200, new MapPoint(-300, 0), new MapPoint(-150, 0));
+            var east = Add("East", 200, new MapPoint(150, 0), new MapPoint(300, 0));
+            var t1 = Add("[track through] 1", 24, new MapPoint(-150, 0), new MapPoint(-126, 0));
+            var main = Add("Main", 252, new MapPoint(-126, 0), new MapPoint(126, 0));
+            var t2 = Add("[track through] 2", 24, new MapPoint(126, 0), new MapPoint(150, 0));
+            b.Join(t1, TrackEnd.End, main, TrackEnd.Start);
+            b.Join(main, TrackEnd.End, t2, TrackEnd.Start);
+
+            var d1 = Add("[track diverging] 1", 24, new MapPoint(-150, 0), new MapPoint(-126, 20));
+            var lead = Add("[#] Road 14", 150, new MapPoint(-126, 20), new MapPoint(-50, 50));
+            var cIn = Add("[track diverging] cIn", 24, new MapPoint(-50, 50), new MapPoint(-26, 50));
+            var cTrack = Add("[Y]_[TS]_[C-01-S]", 250, new MapPoint(-26, 50), new MapPoint(124, 50));
+            var cOut = Add("[track through] cOut", 24, new MapPoint(124, 50), new MapPoint(148, 50));
+            var a3l = Add("[Y]_[TS]_[A-03-L]", 900, new MapPoint(148, 50), new MapPoint(174, 20));
+            var d2 = Add("[track diverging] 2", 24, new MapPoint(174, 20), new MapPoint(150, 0));
+            b.Join(d1, TrackEnd.End, lead, TrackEnd.Start);
+            b.Join(lead, TrackEnd.End, cIn, TrackEnd.Start);
+            b.Join(cIn, TrackEnd.End, cTrack, TrackEnd.Start);
+            b.Join(cTrack, TrackEnd.End, cOut, TrackEnd.Start);
+            b.Join(cOut, TrackEnd.End, a3l, TrackEnd.Start);
+            b.Join(a3l, TrackEnd.End, d2, TrackEnd.Start);
+
+            b.AddJunction(west, TrackEnd.End, new[] { (t1, TrackEnd.Start), (d1, TrackEnd.Start) }, new MapPoint(-150, 0));
+            b.AddJunction(east, TrackEnd.Start, new[] { (t2, TrackEnd.End), (d2, TrackEnd.End) }, new MapPoint(150, 0));
+            var graph = b.Build();
+
+            // Main line along y = 0 from x = -250 to x = 250; diverging branch goes up to y = 50:
+            // lead (-150,50 -> -100,50), capsule C (-50..100, y=50 with badge C at (0,50)),
+            // then A3L straight east to (250,50) with badge 3L at (200,50), down to (250,-50), west to (150,-50), up to switch 1 at (150,0).
+            var tiles = new List<SchematicTile>
+            {
+                T("SM-TracksExit", -250, 0, 90), T("SM-TracksStraight", -200, 0, 90),
+                T("SM-TracksSwitchDivergingL", -150, 0, 270),
+                T("SM-TracksStraight", -100, 0, 90), T("SM-TracksStraight", -50, 0, 90), T("SM-TracksStraight", 0, 0, 90),
+                T("SM-TracksStraight", 50, 0, 90), T("SM-TracksStraight", 100, 0, 90),
+                T("SM-TracksSwitchDivergingL", 150, 0, 90),
+                T("SM-TracksStraight", 200, 0, 90), T("SM-TracksExit", 250, 0, 270),
+
+                // Lead into capsule C
+                T("SM-TracksDiagonal", -150, 50, 0), T("SM-TracksStraight", -100, 50, 90),
+                // Capsule C: x = -50..100, y = 50 (badge C at (0, 50))
+                T("SM-TracksYardFreightEnd", -50, 50, 270),
+                T("SM-TracksYardFreightLoop", 50, 50, 90),
+                T("SM-TracksYardFreightEnd", 100, 50, 90),
+                // A3L loop attached directly after capsule C (badge 3L at (200, 50))
+                T("SM-TracksStraight", 150, 50, 90),
+                // round by x = 300, clear of the exit at (250, 0), and back to the second switch
+                T("SM-TracksStraight", 250, 50, 90),
+                T("SM-TracksDiagonal", 300, 50, 270),
+                T("SM-TracksStraight", 300, 0, 0),
+                T("SM-TracksDiagonal", 300, -50, 180),
+                T("SM-TracksStraight", 250, -50, 90),
+                T("SM-TracksStraight", 200, -50, 90),
+                T("SM-TracksDiagonal", 150, -50, 90),
+            };
+
+            var src = new SchematicSource("[TS-A]", "TS", "Test Station", "A", "OVERVIEW", null, false, tiles,
+                new[] { new SchematicBadge(0, 50, "C", null, null), new SchematicBadge(200, 50, "3", "L", null) },
+                new[] { new SchematicSwitch(-150, 0, 0), new SchematicSwitch(150, 0, 1) });
+
+            var book = Booklet.Build(new[] { src }, graph, t => names[t]);
+            var page = book.Page(PageRef.Overview("TS"));
+
+            check(page.Shows(a3l) && !page.Shows(cTrack) && book.Stats.BadgesChecked == 1 && book.Stats.BadgesAgree == 1,
+                "Booklet: a track that joins a yard's capsule is drawn beside it, the yard's own tracks are not (#496)", book.Stats.ToString());
+            check(page.CapsuleAt(0, -50, 20) == "C" && page.TrackAt(0, -50, 20) == null,
+                "Booklet: a press on the capsule opens the yard and picks no track (#496)");
+            var at = new[] { (200.0, -50.0), (300.0, 0.0), (225.0, 50.0) };
+            var hits = at.Select(p => page.TrackAt(p.Item1, p.Item2, 25)).ToArray();
+            check(at.All(p => page.CapsuleAt(p.Item1, p.Item2, 25) == null) && hits.All(h => h.HasValue && h.Value.Track == a3l)
+                  && hits[0].Value.Offset < hits[1].Value.Offset && hits[1].Value.Offset < hits[2].Value.Offset,
+                "Booklet: presses along that track pick it, in order, and never the yard (#496)",
+                string.Join(", ", hits.Select(h => h.HasValue ? $"{names[h.Value.Track]} {h.Value.Offset:0}" : "none")));
+            // The same with a lead that has no number past that track: it takes neither the track nor itself into the yard.
+            names[d2] = "[Y]_[TS]_[--]";
+            var led = Booklet.Build(new[] { src }, graph, t => names[t]).Page(PageRef.Overview("TS"));
+            check(led.Shows(a3l) && led.TrackAt(300, 0, 25)?.Track == a3l && !led.Shows(cTrack), "Booklet: a lead without a number beyond another yard's track does not draw that track into the capsule (#496)");
+            var near = page.TrackAt(0, -10, 60, out var toTrack);
+            check(near.HasValue && near.Value.Track == main && page.CapsuleAt(0, -10, 60, out var toCapsule) == "C" && toTrack < toCapsule,
+                "Booklet: between a track and a capsule the nearer is told (#496)");
         }
 
         private static void JunctionAndRoutingChecks()

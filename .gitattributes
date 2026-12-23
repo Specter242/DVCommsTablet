@@ -1,0 +1,4 @@
+# Keep shared routing source hashes stable on Windows checkouts.
+/src/CommsTablet/Core/Booklet/*.cs text eol=lf
+/src/CommsTablet/Core/Routing/*.cs text eol=lf
+/src/CommsTablet/Core/Tracks/*.cs text eol=lf

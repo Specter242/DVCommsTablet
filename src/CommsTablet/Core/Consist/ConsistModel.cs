@@ -108,6 +108,9 @@ namespace CommsTablet.Core.Consist
         /// <summary>The job's kind ("Freight haul"), its state ("taken"), and where its cars go next, as the reader finds them.</summary>
         public string Kind, State, To;
 
+        /// <summary>A taken job's bonus time left, in seconds; NaN without one (#497).</summary>
+        public double SecondsLeft = double.NaN;
+
         public int Last => First + Count - 1;
     }
 
@@ -315,6 +318,7 @@ namespace CommsTablet.Core.Consist
             cut.First = cut.Count = 0;
             cut.Mass = cut.CargoMass = cut.Length = 0;
             cut.JobId = cut.Kind = cut.State = cut.To = null;
+            cut.SecondsLeft = double.NaN;
             cut.AllLocos = false;
             return cut;
         }

@@ -4,11 +4,37 @@
     <TargetFramework>net48</TargetFramework>
     <AssemblyName>CommsTablet</AssemblyName>
     <RootNamespace>CommsTablet</RootNamespace>
+    <DefineConstants>$(DefineConstants);COMMS_TABLET</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Begin routing pin -->
+    <!-- AI Engineer 921a40e816e0e429cf4c70f81e5373c0d6a9ca04 -->
+    <RoutingSource Include="Core/Booklet/Booklet.cs" ExpectedHash="415EDDE897A0009EEE61C721F2415F6146C811EE5BA05B79C08943D71B1A2943" />
+    <RoutingSource Include="Core/Booklet/Pages.cs" ExpectedHash="5129E2296D8EE86839DA466C0710803D8DCB5CB2EF7DE52DD3FF90B3F43B20AB" />
+    <RoutingSource Include="Core/Booklet/Schematic.cs" ExpectedHash="973127DAB77BF87A8518420A602B9303DED81806C9571E501C02124D96366529" />
+    <RoutingSource Include="Core/Routing/ClimbCost.cs" ExpectedHash="252769B0E9A79CCDD4D7531BA26C9BB60FF3FA5C8A335B9CCB02AC5A61AEA8EF" />
+    <RoutingSource Include="Core/Routing/Route.cs" ExpectedHash="C7453428FE92EBF2298A2A19BB86A90A8E020A7767BC13A856D753498E7123AA" />
+    <RoutingSource Include="Core/Routing/Router.cs" ExpectedHash="64ADD2B8AB82E2E592A6AEA96A04657D65935A3020C364153515F53CD522446A" />
+    <RoutingSource Include="Core/Tracks/CurveSpeed.cs" ExpectedHash="2F45960C7416E6AAB316BF6CC8A1BD6006EB79B541206A40BE049004AE5DF908" />
+    <RoutingSource Include="Core/Tracks/LinePreference.cs" ExpectedHash="82F5FC07B9D614410E445097F6ACE5C883661B8BB28290898E8A4C2CD5C4C3D4" />
+    <RoutingSource Include="Core/Tracks/SpeedLimitProfile.cs" ExpectedHash="76A6C52A30177AE08AE4093BF5169AE7122C9B094CE526EFEED5B80153F893B6" />
+    <RoutingSource Include="Core/Tracks/TrackGraph.cs" ExpectedHash="D46ED3D2041AA7D4141B0FCAA1A25E0F2C54901C9A946D5489E53FC097007667" />
+    <!-- End routing pin -->
+  </ItemGroup>
+
+  <!-- Check the independent snapshot even when a sibling checkout supplies the compiler inputs. -->
+  <Target Name="VerifyRoutingSources" BeforeTargets="CoreCompile">
+    <GetFileHash Files="@(RoutingSource);@(LinkedRoutingSource)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_CheckedRoutingSource" />
+    </GetFileHash>
+    <Error Condition="'%(_CheckedRoutingSource.FileHash)' != '%(_CheckedRoutingSource.ExpectedHash)'"
+           Text="Shared routing source %(_CheckedRoutingSource.Identity) differs from the pin. Update the complete snapshot from AI Engineer." />
+  </Target>
 
   <!-- Game and loader assemblies are referenced in place and never copied. -->
   <ItemGroup>
@@ -25,6 +51,7 @@
     <Reference Include="DV.Simulation" HintPath="$(DvManagedDir)/DV.Simulation.dll" Private="false" />
     <Reference Include="DV.ThingTypes" HintPath="$(DvManagedDir)/DV.ThingTypes.dll" Private="false" />
     <Reference Include="DV.Utils" HintPath="$(DvManagedDir)/DV.Utils.dll" Private="false" />
+    <Reference Include="DV.WeatherSystem" HintPath="$(DvManagedDir)/DV.WeatherSystem.dll" Private="false" />
     <Reference Include="DV.Localization" HintPath="$(DvManagedDir)/DV.Localization.dll" Private="false" />
     <Reference Include="DV.Common" HintPath="$(DvManagedDir)/DV.Common.dll" Private="false" />
     <Reference Include="DV.NAudio" HintPath="$(DvManagedDir)/DV.NAudio.dll" Private="false" />

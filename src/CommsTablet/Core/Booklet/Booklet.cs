@@ -2,9 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+#if COMMS_TABLET
 using CommsTablet.Core.Tracks;
 
 namespace CommsTablet.Core.Booklet
+#else
+using AIEngineer.Core.Tracks;
+
+namespace AIEngineer.Core.Booklet
+#endif
 {
     /// <summary>A track a drawn run stands for: entered by one end, beginning a distance along the run's way through the graph.</summary>
     public readonly struct RunTrack
@@ -226,7 +232,10 @@ namespace CommsTablet.Core.Booklet
         }
 
         /// <summary>The track position drawn nearest a page point (y down), within <paramref name="radius"/> page units; null if none.</summary>
-        public TrackPosition? TrackAt(double x, double y, double radius)
+        public TrackPosition? TrackAt(double x, double y, double radius) => TrackAt(x, y, radius, out _);
+
+        /// <summary>The track position drawn nearest a page point (y down), within <paramref name="radius"/> page units, and its distance; null if none.</summary>
+        public TrackPosition? TrackAt(double x, double y, double radius, out double distance)
         {
             BookletRun best = null;
             double bestAlong = 0, bestDistance = radius;
@@ -234,14 +243,15 @@ namespace CommsTablet.Core.Booklet
             {
                 if (!r.Matched || r.IsCapsule)
                     continue;
-                var (along, distance) = r.Drawn.Nearest(x, -y);
-                if (distance <= bestDistance)
+                var (along, d) = r.Drawn.Nearest(x, -y);
+                if (d <= bestDistance)
                 {
                     best = r;
                     bestAlong = along;
-                    bestDistance = distance;
+                    bestDistance = d;
                 }
             }
+            distance = best != null ? bestDistance : double.MaxValue;
             return best?.PositionAt(bestAlong);
         }
 
@@ -263,7 +273,10 @@ namespace CommsTablet.Core.Booklet
         }
 
         /// <summary>The yard whose capsule is drawn nearest a page point (y down), within <paramref name="radius"/>; null if none.</summary>
-        public string CapsuleAt(double x, double y, double radius)
+        public string CapsuleAt(double x, double y, double radius) => CapsuleAt(x, y, radius, out _);
+
+        /// <summary>The yard whose capsule is drawn nearest a page point (y down), within <paramref name="radius"/>, and its distance; null if none.</summary>
+        public string CapsuleAt(double x, double y, double radius, out double distance)
         {
             string best = null;
             var bestDistance = radius;
@@ -278,6 +291,7 @@ namespace CommsTablet.Core.Booklet
                     bestDistance = d;
                 }
             }
+            distance = best != null ? bestDistance : double.MaxValue;
             return best;
         }
 
@@ -507,17 +521,17 @@ namespace CommsTablet.Core.Booklet
         /// <summary>A side of a graph switch a walk is to arrive by: its stem, a branch, or any branch.</summary>
         private const int AnySide = -2, AnyBranch = -3;
 
-        private struct WalkFrame
-        {
-            public int Key;
-            public TrackLink[] Links;
-            public int NextLink;
-            public int LinkCount;
-            public double Distance;
-        }
-
         private sealed class Walker
         {
+            private struct Frame
+            {
+                public int Key;
+                public double Distance;
+                public TrackLink[] Links;
+                public int NextLink;
+                public int LinkCount;
+            }
+
             public TrackGraph Graph;
             public HashSet<int> OnPage;
             public Goal Goal;
@@ -528,12 +542,13 @@ namespace CommsTablet.Core.Booklet
 
             public bool Walk(int track, TrackEnd entered, double distance)
             {
-                var stack = new List<WalkFrame>();
+                var startCount = Path.Count;
+                var stack = new Stack<Frame>();
                 var active = new HashSet<int>();
 
-                bool TryPush(int t, TrackEnd e, double d, out bool found)
+                bool TryPush(int t, TrackEnd e, double d, out bool matched)
                 {
-                    found = false;
+                    matched = false;
                     var key = t * 2 + (int)e;
                     if (active.Contains(key))
                         return false;
@@ -542,6 +557,7 @@ namespace CommsTablet.Core.Booklet
 
                     Path.Add((t, e));
                     active.Add(key);
+
                     var nextDistance = d + Graph.Length(t);
                     var far = e.Other();
                     var links = Graph.Links(t, far);
@@ -549,7 +565,7 @@ namespace CommsTablet.Core.Booklet
                     {
                         if (Goal != Goal.Switch)
                         {
-                            found = true;
+                            matched = true;
                             return true;
                         }
                         Path.RemoveAt(Path.Count - 1);
@@ -560,13 +576,14 @@ namespace CommsTablet.Core.Booklet
                     {
                         if (Goal == Goal.Away || Goal == Goal.Any)
                         {
-                            found = true;
+                            matched = true;
                             return true;
                         }
                         Path.RemoveAt(Path.Count - 1);
                         active.Remove(key);
                         return false;
                     }
+
                     var j = links[0].Junction;
                     int linkCount;
                     if (j == TrackLink.NoJunction)
@@ -582,7 +599,7 @@ namespace CommsTablet.Core.Booklet
                         {
                             if (Goal == Goal.Any || (Goal == Goal.Switch && j == Junction && (Side == AnySide || Side == side || (Side == AnyBranch && side >= 0))))
                             {
-                                found = true;
+                                matched = true;
                                 return true;
                             }
                             Path.RemoveAt(Path.Count - 1);
@@ -591,45 +608,47 @@ namespace CommsTablet.Core.Booklet
                         }
                         if (Goal == Goal.Away || Goal == Goal.Any)
                         {
-                            found = true;
+                            matched = true;
                             return true;
                         }
                         linkCount = atStem ? links.Length : 1;
                     }
-                    stack.Add(new WalkFrame { Key = key, Links = links, NextLink = 0, LinkCount = linkCount, Distance = nextDistance });
+
+                    stack.Push(new Frame
+                    {
+                        Key = key,
+                        Distance = nextDistance,
+                        Links = links,
+                        NextLink = 0,
+                        LinkCount = linkCount,
+                    });
                     return true;
                 }
 
-                if (!TryPush(track, entered, distance, out var matched))
+                if (!TryPush(track, entered, distance, out var found))
                     return false;
-                if (matched)
+                if (found)
                     return true;
 
                 while (stack.Count > 0)
                 {
-                    var topIndex = stack.Count - 1;
-                    var frame = stack[topIndex];
+                    var frame = stack.Pop();
                     if (frame.NextLink >= frame.LinkCount)
                     {
-                        stack.RemoveAt(topIndex);
                         Path.RemoveAt(Path.Count - 1);
                         active.Remove(frame.Key);
                         continue;
                     }
-                    var link = frame.Links[frame.NextLink];
-                    frame.NextLink++;
-                    stack[topIndex] = frame;
-                    if (TryPush(link.Track, link.End, frame.Distance, out matched) && matched)
-                        return true;
-                    if (Steps > MaxSteps)
+                    var link = frame.Links[frame.NextLink++];
+                    stack.Push(frame);
+                    if (TryPush(link.Track, link.End, frame.Distance, out found))
                     {
-                        while (stack.Count > 0)
-                        {
-                            var last = stack.Count - 1;
-                            active.Remove(stack[last].Key);
-                            stack.RemoveAt(last);
-                            Path.RemoveAt(Path.Count - 1);
-                        }
+                        if (found)
+                            return true;
+                    }
+                    else if (Steps > MaxSteps)
+                    {
+                        Path.RemoveRange(startCount, Path.Count - startCount);
                         return false;
                     }
                 }
@@ -757,27 +776,178 @@ namespace CommsTablet.Core.Booklet
                 var path = PathOf(run, graph, byName, JunctionOf, SideOf, Toward, src);
                 if (path.Length > 0)
                     stats.Matched++;
-                var matched = new BookletRun(run, path);
-                runs.Add(matched);
-                // A track's number badge names the track: the run's tracks should include it.
-                if (matched.Matched && run.Capsule == null && !src.IsRoute)
+                if (run.Capsule != null)
                 {
-                    foreach (var b in run.Badges)
-                    {
-                        if (b.Text.Length == 0 || !b.Text.All(char.IsDigit) || b.Kind == null)
-                            continue;
-                        if (!int.TryParse(b.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var want))
-                            continue;
-                        stats.BadgesChecked++;
-                        var named = path.Any(p => YardTrackName.TryParse(nameOf(p.Track), out var yn) && yn.Number == want && yn.Kind == b.Kind);
-                        if (named)
-                            stats.BadgesAgree++;
-                        else if (stats.Problems.Count < 200)
-                            stats.Problems.Add($"{src.Name} badge {b}: run's tracks are {string.Join(", ", path.Select(p => nameOf(p.Track)))}");
-                    }
+                    AddCapsuleRuns(runs, run, path, nameOf, src, stats);
+                }
+                else
+                {
+                    var matched = new BookletRun(run, path);
+                    runs.Add(matched);
+                    CheckBadges(matched, nameOf, src, stats);
                 }
             }
             return new BookletPage(src, schematic, runs.ToArray(), sides);
+        }
+
+        private static void CheckBadges(BookletRun matched, Func<int, string> nameOf, SchematicSource src, MatchStats stats)
+        {
+            // A track's number badge names the track: the run's tracks should include it.
+            if (!matched.Matched || matched.IsCapsule || src.IsRoute)
+                return;
+            foreach (var b in matched.Drawn.Badges)
+            {
+                if (b.Kind == null || string.IsNullOrEmpty(b.Text)
+                    || !int.TryParse(b.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var want))
+                    continue;
+                stats.BadgesChecked++;
+                var named = matched.Path.Any(p => YardTrackName.TryParse(nameOf(p.Track), out var yn) && yn.Number == want && yn.Kind == b.Kind);
+                if (named)
+                    stats.BadgesAgree++;
+                else if (stats.Problems.Count < 200)
+                    stats.Problems.Add($"{src.Name} badge {b}: run's tracks are {string.Join(", ", matched.Path.Select(p => nameOf(p.Track)))}");
+            }
+        }
+
+        private static bool IsCapsuleYardTrack(string name, string capsuleYard)
+        {
+            if (string.IsNullOrEmpty(name) || !name.StartsWith("[Y]_", StringComparison.Ordinal))
+                return false;
+            // A named track of another yard (e.g. an overview's A-03-L attached to a yard capsule's loop) stays outside the capsule.
+            if (YardTrackName.TryParse(name, out var yn))
+                return string.Equals(yn.Yard, capsuleYard, StringComparison.Ordinal);
+            // Unnamed yard ladder/bypass tracks ([Y]_[Station]_[--], [Y]_[CMS]_[P1]) belong to the capsule's yard.
+            return true;
+        }
+
+        /// <summary>The yard a named track is in; null for a ladder or lead without a number, and off the yards.</summary>
+        private static string YardOf(string name) => YardTrackName.TryParse(name ?? "", out var yn) ? yn.Yard : null;
+
+        private static bool IsSwitchTrack(string name) =>
+            !string.IsNullOrEmpty(name) && name.StartsWith("[track ", StringComparison.Ordinal);
+
+        private static RunTrack[] SlicePath(RunTrack[] path, int from, int toExclusive)
+        {
+            var count = toExclusive - from;
+            if (count <= 0)
+                return new RunTrack[0];
+            var result = new RunTrack[count];
+            var start = 0.0;
+            for (var i = 0; i < count; i++)
+            {
+                var t = path[from + i];
+                result[i] = new RunTrack(t.Track, t.Entered, start, t.Length);
+                start += t.Length;
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Splits a run that passes through an overview's yard capsule into the
+        /// capsule itself (covering only its yard tiles so clicks elsewhere never
+        /// open the yard) and up to two plain track runs for any leads or loops
+        /// drawn before and after it.
+        /// </summary>
+        private static void AddCapsuleRuns(List<BookletRun> runs, SchematicRun run, RunTrack[] path,
+                                           Func<int, string> nameOf, SchematicSource src, MatchStats stats)
+        {
+            var capFrom = Math.Max(0, Math.Min(run.Length, run.CapsuleFrom));
+            var capTo = Math.Max(capFrom, Math.Min(run.Length, run.CapsuleTo));
+            var hasPreDrawn = capFrom > 1e-3;
+            var hasPostDrawn = run.Length - capTo > 1e-3;
+
+            RunTrack[] prePath = new RunTrack[0], capPath = new RunTrack[0], postPath = new RunTrack[0];
+            if (path.Length > 0)
+            {
+                int firstYard = -1, lastYard = -1;
+                // With tracks named for this yard, only what lies about them, up to another yard's named track.
+                var own = Array.FindIndex(path, p => YardOf(nameOf(p.Track)) == run.Capsule);
+                var ownLast = Array.FindLastIndex(path, p => YardOf(nameOf(p.Track)) == run.Capsule);
+                for (var i = 0; i < path.Length; i++)
+                {
+                    var name = nameOf(path[i].Track);
+                    if (IsCapsuleYardTrack(name, run.Capsule))
+                    {
+                        if (firstYard < 0)
+                            firstYard = i;
+                        lastYard = i;
+                    }
+                    else if (own >= 0 && YardOf(name) != null)
+                    {
+                        if (i > ownLast)
+                            break;
+                        if (i < own)
+                            firstYard = lastYard = -1;
+                    }
+                }
+                if (firstYard >= 0)
+                {
+                    var capStart = firstYard;
+                    var capEnd = lastYard;
+                    if (capStart > 1 && IsSwitchTrack(nameOf(path[capStart - 1].Track)))
+                        capStart--;
+                    if (capEnd < path.Length - 2 && IsSwitchTrack(nameOf(path[capEnd + 1].Track)))
+                        capEnd++;
+                    if (!hasPreDrawn)
+                        capStart = 0;
+                    if (!hasPostDrawn)
+                        capEnd = path.Length - 1;
+                    prePath = SlicePath(path, 0, capStart);
+                    capPath = SlicePath(path, capStart, capEnd + 1);
+                    postPath = SlicePath(path, capEnd + 1, path.Length);
+                }
+                else if (run.Start.Kind == RunEndKind.Switch && run.End.Kind != RunEndKind.Switch && hasPreDrawn)
+                {
+                    prePath = path;
+                }
+                else if (run.End.Kind == RunEndKind.Switch && run.Start.Kind != RunEndKind.Switch && hasPostDrawn)
+                {
+                    postPath = path;
+                }
+                else
+                {
+                    capPath = path;
+                }
+            }
+
+            List<SchematicBadge> preBadges = new List<SchematicBadge>(), capBadges = new List<SchematicBadge>(), postBadges = new List<SchematicBadge>();
+            List<double> preAlongs = new List<double>(), capAlongs = new List<double>(), postAlongs = new List<double>();
+            for (var i = 0; i < run.Badges.Count; i++)
+            {
+                var a = run.BadgeAlong(i);
+                var b = run.Badges[i];
+                if (hasPreDrawn && a < capFrom - 1e-3)
+                {
+                    preBadges.Add(b);
+                    preAlongs.Add(a);
+                }
+                else if (hasPostDrawn && a > capTo + 1e-3)
+                {
+                    postBadges.Add(b);
+                    postAlongs.Add(a - capTo);
+                }
+                else
+                {
+                    capBadges.Add(b);
+                    capAlongs.Add(a - capFrom);
+                }
+            }
+
+            if (hasPreDrawn && prePath.Length > 0)
+            {
+                var pre = new BookletRun(run.Slice(0, capFrom, run.Start, new RunEnd(RunEndKind.Open), null, preBadges, preAlongs.ToArray()), prePath);
+                runs.Add(pre);
+                CheckBadges(pre, nameOf, src, stats);
+            }
+            var capStartEnd = hasPreDrawn ? new RunEnd(RunEndKind.Open) : run.Start;
+            var capEndEnd = hasPostDrawn ? new RunEnd(RunEndKind.Open) : run.End;
+            runs.Add(new BookletRun(run.Slice(capFrom, capTo, capStartEnd, capEndEnd, run.Capsule, capBadges, capAlongs.ToArray()), capPath));
+            if (hasPostDrawn && postPath.Length > 0)
+            {
+                var post = new BookletRun(run.Slice(capTo, run.Length, new RunEnd(RunEndKind.Open), run.End, null, postBadges, postAlongs.ToArray()), postPath);
+                runs.Add(post);
+                CheckBadges(post, nameOf, src, stats);
+            }
         }
 
         private static RunTrack[] PathOf(SchematicRun run, TrackGraph graph, Dictionary<string, int> byName, Func<int, int> junctionOf,
@@ -817,9 +987,10 @@ namespace CommsTablet.Core.Booklet
                 // No switch at either end: the track its number badge names, if it has one.
                 foreach (var b in run.Badges)
                 {
-                    if (b.Kind == null || !int.TryParse(b.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) || src.Station == null)
+                    if (b.Kind == null || src.Station == null
+                        || !int.TryParse(b.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
                         continue;
-                    if (byName.TryGetValue($"[Y]_[{src.Station}]_[{src.Yard}-{number:00}-{b.Kind}]", out var t))
+                    if (byName.TryGetValue($"[Y]_[{src.Station}]_[{src.Yard}-{number.ToString("00", CultureInfo.InvariantCulture)}-{b.Kind}]", out var t))
                     {
                         found = new List<(int, TrackEnd)> { (t, TrackEnd.Start) };
                         break;

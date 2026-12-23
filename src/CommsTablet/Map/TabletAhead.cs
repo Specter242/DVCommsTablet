@@ -28,6 +28,9 @@ namespace CommsTablet.Map
         /// <summary>The chart's span: 2, 5 or 10 km (<see cref="UnitFormat.RangeMeters"/>).</summary>
         private static int range = 1;
 
+        /// <summary>Which of the spans is shown, for the save (<see cref="AheadMemory"/>).</summary>
+        internal static int Range { set => range = value; }
+
 #if IMPERIAL_UNITS
         /// <summary>The units of this pass (#352), read once at its start.</summary>
         private static UnitSet units;
@@ -69,7 +72,7 @@ namespace CommsTablet.Map
             public int GoalTrack;
             public string GoalJobId, GoalName, GoalWhy;
             public double? GoalOffset;
-            public int PostedChanges, ShapesRead, RouteRevision;
+            public int PostedChanges, ShapesRead, RouteRevision, Pull;
 
             public bool Equals(ViewKey o) =>
                 ReferenceEquals(Network, o.Network)
@@ -83,7 +86,7 @@ namespace CommsTablet.Map
                 && ShowAligned == o.ShowAligned && HasGoal == o.HasGoal && GoalTrack == o.GoalTrack
                 && GoalJobId == o.GoalJobId && GoalName == o.GoalName && GoalWhy == o.GoalWhy
                 && GoalOffset == o.GoalOffset
-                && PostedChanges == o.PostedChanges && ShapesRead == o.ShapesRead && RouteRevision == o.RouteRevision;
+                && PostedChanges == o.PostedChanges && ShapesRead == o.ShapesRead && RouteRevision == o.RouteRevision && Pull == o.Pull;
         }
 
         private static Color32 C(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
@@ -99,8 +102,16 @@ namespace CommsTablet.Map
             public double? Obstruction, Spare;
             private Dictionary<int, List<(double Low, double High)>> traffic;
 
+            /// <summary>The first train that moves on the line ahead (#501).</summary>
+            public MovingTrain? Moving;
+
+            /// <summary>The next signal the train will read, with DV Signals (#501).</summary>
+            public SignalAhead? Signal;
+
             internal void UpdateTraffic()
             {
+                Moving = MovingTrain.First(FullPath, Routed ? FullPath.RouteStart : Nose, AheadRoute.Moving(Network, Train));
+                Signal = SignalsLink.First(Network, FullPath, Routed ? FullPath.RouteStart : Nose);
                 if (!Routed)
                     return;
                 var next = AheadRoute.Traffic(Network, Train);
@@ -111,7 +122,16 @@ namespace CommsTablet.Map
                 Spare = Goal.Offset.HasValue ? null : RouteSpace.Spare(FullPath, Goal.Track, Network.Graph.Length(Goal.Track), Train.Length, traffic);
             }
             public RunEstimate Run;
+
+            /// <summary>Whether the train makes the climbs ahead (#499).</summary>
+            public HillCheck Hill;
             public double Nose;
+
+            /// <summary>When to brake, and for what (#498).</summary>
+            public BrakeCue Brake;
+
+            /// <summary>The limit the train is over now, in km/h; 0 when it is within it.</summary>
+            public int OverKmh;
             public List<AheadWaypoint> Waypoints;
 
             /// <summary>Where the train is bound, whether or not its route is what is shown.</summary>
@@ -219,6 +239,7 @@ namespace CommsTablet.Map
                 PostedChanges = shapes.PostedChanges,
                 ShapesRead = shapes.ShapesRead,
                 RouteRevision = AheadRoute.Revision,
+                Pull = train.PullKey,
             };
             var routeNeeded = goal != null && !showAligned;
             var routeReady = !routeNeeded || (view != null && view.Routed && cachedPathComplete && AheadRoute.Stable
@@ -268,11 +289,16 @@ namespace CommsTablet.Map
                 FullPath = route ?? path,
                 Switches = routed ? new RouteSwitches(route) : null,
                 Nose = clampedNose,
-                Run = RunEstimate.Compute(profile, clampedNose, train.Length, speed),
+                Run = RunEstimate.Compute(profile, clampedNose, train.Length, speed, pull: train.Pull),
                 Goal = goal,
                 Routed = routed,
             };
+            if (train.Pull != null)
+                result.Hill = RunEstimate.Hills(result.Run, (sand, spare) => RunEstimate.Compute(profile, clampedNose, train.Length, speed, pull: train.Pull, sand: sand, spare: spare),
+                    view != null ? view.Hill.Call : HillCall.Clear);
             result.UpdateTraffic();
+            result.Brake = BrakeCue.Find(profile, clampedNose, train.Length, speed, train.Brakes, result.Obstruction, view != null && view.Brake.Call == BrakeCall.Now);
+            result.OverKmh = BrakeCue.OverLimit(profile, clampedNose, train.Length, speed);
             result.Waypoints = AheadWaypoints.Pick(profile, nose, t => shapes[t], s => Flagged(result, s), result.FullPath);
             cachedSwitches.Clear();
             var switches = result.FullPath.Switches;
@@ -330,6 +356,9 @@ namespace CommsTablet.Map
 
         private static string Clock(double seconds)
         {
+            // Past where it stalls.
+            if (double.IsInfinity(seconds))
+                return "–";
             var s = (int)Math.Round(seconds);
             return $"{s / 60}:{s % 60:00}";
         }
@@ -534,6 +563,7 @@ namespace CommsTablet.Map
                 if (Button(new Rect(800 + r * 90, 84, 84, 56), UnitFormat.RangeLabel(r, LengthsUs), r == range ? PlateOn : Plate))
                 {
                     range = r;
+                    AheadMemory.KeepRange(r);
                     Changed();
                 }
             }
@@ -558,7 +588,8 @@ namespace CommsTablet.Map
 
         private static void Summary(View v)
         {
-            Stat(16, 66, "NOW", 146, UnitFormat.SpeedText(Math.Abs(v.Train.Speed) * 3.6, SpeedUs));
+            var now = UnitFormat.SpeedText(Math.Abs(v.Train.Speed) * 3.6, SpeedUs);
+            Stat(16, 66, "NOW", 146, v.OverKmh > 0 ? Tint(now, Against) : now);
             Stat(232, 92, "GRADE", 126, Percent(v.Profile.GradeAt(v.Nose)) + " %");
             // ROUTE takes this place while the aligned tracks are shown instead of a route.
             if (!showAligned || v.Goal == null)
@@ -576,6 +607,9 @@ namespace CommsTablet.Map
             var path = v.Profile.Path;
             if (v.Routed)
             {
+                // Said before the switches to set: the way runs where the player asked it not to.
+                if (AheadRoute.Avoided.FirstOn(v.FullPath) is string avoided)
+                    return $"The only {(AheadRoute.ThroughCars ? "" : "clear ")}way to {v.Goal.Name} is over {avoided}, which you avoid";
                 if (v.Switches.First is AheadSwitch first)
                 {
                     var when = first.RouteLeg > 0 ? " after reversal" : "";
@@ -602,7 +636,68 @@ namespace CommsTablet.Map
         private static DrivingAdvice Advice(View v) => DrivingAdvice.Next(v.FullPath,
             v.Routed ? v.FullPath.RouteStart : v.Nose, v.Switches, v.Waypoints, v.Obstruction);
 
-        internal static string NextAction(View v) => Describe(v, Advice(v));
+        internal static string NextAction(View v) => NextAction(v, Advice(v));
+
+        /// <summary>The next thing to do: to brake, once it is time to (#498), else the first thing ahead.</summary>
+        private static string NextAction(View v, DrivingAdvice next)
+        {
+            var cue = v.Brake;
+            if (cue.Call == BrakeCall.Now)
+                return Tint("Brake now" + BrakeFor(v, cue), Against);
+            if (v.Signal is SignalAhead signal && signal.Stop && signal.Meters < next.Meters && !(cue.Call == BrakeCall.Soon && cue.InMeters < signal.Meters))
+                return Tint("Signal at stop in " + Km(signal.Meters), Against);
+            // A switch to set comes first while it is the nearer.
+            if (cue.Call == BrakeCall.Soon && (next.Action != DrivingAction.SetSwitch || cue.InMeters < next.Meters))
+                return Tint("Brake in " + Km(cue.InMeters) + BrakeFor(v, cue), Train);
+            return Describe(v, next);
+        }
+
+        /// <summary>The first train that moves on the line ahead, how far off and which way (#501).</summary>
+        internal static string MovingText(MovingTrain other) => other.Coming
+            ? Tint("Train coming, " + Km(other.Meters), Against)
+            : Tint($"Train {Km(other.Meters)} ahead, {UnitFormat.SpeedText(other.Speed * 3.6, SpeedUs)}", Train);
+
+        /// <summary>
+        /// Where the train stalls on a climb, or needs sand not to (#499);
+        /// null when it makes every climb read so far, as far as is known.
+        /// </summary>
+        internal static string HillText(View v) => HillText(v, v.Hill);
+
+        private static string HillText(View v, HillCheck hill)
+        {
+            if (hill.Call == HillCall.Clear)
+                return null;
+            var ahead = hill.At - v.Nose;
+            var stalls = hill.Call == HillCall.Stalls;
+            return Tint((stalls ? "Stalls" : "Needs sand") + (ahead < 20 ? " here" : " in " + Km(ahead)), stalls ? Against : Train);
+        }
+
+        // That it does not make the climb, or the slowest it is held to there once its locos have been measured: before that only the rails' grip is known.
+        private static string ClimbNote(View v, AheadWaypoint w)
+        {
+            if (w.Percent <= 0 || v.Train.Pull == null)
+                return "";
+            var over = w.Distance + w.Length + v.Train.Length;
+            var hill = v.Hill.Before(over);
+            if (hill.Call != HillCall.Clear && hill.At >= w.Distance && hill.At < over)
+                return hill.Call == HillCall.Stalls ? " · stalls" : " · needs sand";
+            if (!v.Train.Pull.Known || v.Run.StallsAt < over)
+                return "";
+            var slowest = v.Run.SlowestHeld(w.Distance, w.Distance + w.Length + v.Train.Length);
+            return slowest.HasValue ? " · at " + UnitFormat.SpeedText(slowest.Value * 3.6, SpeedUs) : "";
+        }
+
+        private static string BrakeFor(View v, BrakeCue cue)
+        {
+            switch (cue.For)
+            {
+                case DrivingAction.Slow: return " for " + UnitFormat.LimitText(cue.Kmh, TabletUnits.Speed);
+                case DrivingAction.Reverse: return " to reverse";
+                case DrivingAction.Stop: return " for " + v.Goal.Name;
+                case DrivingAction.StandingCars: return ": standing cars";
+                default: return ": the track ends";
+            }
+        }
 
         private static string Describe(View v, DrivingAdvice next)
         {
@@ -637,9 +732,20 @@ namespace CommsTablet.Map
 
         private const int RowCount = 4;
 
-        private static List<AheadWaypoint> RowsFor(View v) => AheadWaypoints.Shortlist(v.Waypoints, RowCount, w =>
+        private static List<AheadWaypoint> RowsFor(View v) => AheadWaypoints.Shortlist(WithSignal(v), RowCount, w =>
             w.Kind == WaypointKind.Destination || w.Kind == WaypointKind.Reversal
+            || (w.Kind == WaypointKind.Signal && v.Signal?.Stop == true)
             || (v.Routed && w.Kind == WaypointKind.Switch && !v.FullPath.Switches[w.SwitchIndex].Lined));
+
+        // A signal changes while the rest stands, so it is not among what was picked with the view.
+        private static List<AheadWaypoint> WithSignal(View v)
+        {
+            if (!v.Signal.HasValue)
+                return v.Waypoints;
+            var all = new List<AheadWaypoint>(v.Waypoints) { new AheadWaypoint(WaypointKind.Signal, v.Signal.Value.Meters + (v.Routed ? v.FullPath.RouteStart : v.Nose)) };
+            all.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            return all;
+        }
 
         private static void Rows(View v)
         {
@@ -650,12 +756,19 @@ namespace CommsTablet.Map
             Box(new Rect(16, 580, 1048, 48), TabletSkin.Well);
             Label(new Rect(28, 580, 82, 48), "NEXT", Heading22);
             var advice = Advice(v);
-            Label(new Rect(112, 580, 548, 48), Describe(v, advice), RowBold);
-            if (v.Obstruction.HasValue)
+            Label(new Rect(112, 580, 548, 48), NextAction(v, advice), RowBold);
+            // What is to the right is the nearest of what is on the line and a climb it does not make: a train that comes this way before all.
+            var cars = v.Obstruction ?? double.PositiveInfinity;
+            var climb = v.Hill.Before(v.Nose + cars);
+            var hill = climb.Call != HillCall.Clear ? climb.At - v.Nose : double.PositiveInfinity;
+            if (v.Moving is MovingTrain other && (other.Coming || (other.Meters <= cars && other.Meters <= hill)))
+                Label(new Rect(664, 580, 388, 48), MovingText(other), RowRight);
+            else if (climb.Call != HillCall.Clear)
+                Label(new Rect(664, 580, 388, 48), HillText(v, climb), RowRight);
+            else if (v.Obstruction.HasValue)
             {
-                var cars = "Standing cars in " + Km(v.Obstruction.Value);
                 if (advice.Action != DrivingAction.StandingCars)
-                    Label(new Rect(664, 580, 388, 48), Tint(cars, Against), RowRight);
+                    Label(new Rect(664, 580, 388, 48), Tint("Standing cars in " + Km(cars), Against), RowRight);
                 else
                     Lamp(1010, 594, 20, Against);
             }
@@ -707,7 +820,14 @@ namespace CommsTablet.Map
                         lamp = w.Percent > 0 ? (Color)Up : Down;
                         mark = w.Percent > 0 ? "▲" : "▼";
                         title = (w.Percent > 0 ? "Climb " : "Descent ") + Percent(w.Percent) + " %";
-                        note = $"{UnitFormat.Tens(w.Length, TabletUnits.Lengths)} long";
+                        note = $"{UnitFormat.Tens(w.Length, TabletUnits.Lengths)} long" + ClimbNote(v, w);
+                        break;
+                    case WaypointKind.Signal:
+                        var stop = v.Signal?.Stop == true;
+                        lamp = stop ? Against : (Color)Through;
+                        mark = "S";
+                        title = stop ? "Signal at stop" : "Signal";
+                        note = stop ? "Do not pass" : "Not at stop";
                         break;
                     case WaypointKind.Yard:
                         lamp = Brass2;

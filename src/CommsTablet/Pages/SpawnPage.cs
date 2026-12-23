@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using CommsTablet.Core;
 using CommsTablet.Tablet;
 using DV;
 using DV.Localization;
@@ -10,8 +11,11 @@ namespace CommsTablet.Pages
 {
  internal sealed class SpawnPage : TabletPage
     {
-        private const int Locos = 0, Cars = 1;
-        private static readonly string[] SectionNames = { "LOCOS", "CARS" };
+        private const int Locos = 0, Cars = 1, Recent = 2;
+        private static readonly string[] SectionNames = { "LOCOS", "CARS", "RECENT" };
+
+        internal const string RecentKey = "CommsTablet_SpawnRecent";
+        private const int RecentMost = 9;
 
         private readonly struct Entry
         {
@@ -31,6 +35,35 @@ namespace CommsTablet.Pages
         private (int category, TrainCarType_v2 type, TrainCarLivery livery)? remembered;
         // What the list left out on its last refresh, each "name (why)".
         private readonly List<string> locked = new List<string>();
+
+        private readonly RecentList recent = new RecentList(RecentMost);
+
+        /// <summary>The save's own data; none on a multiplayer guest, whose list lasts for the session.</summary>
+        private static SaveGameData Saved
+        {
+            get
+            {
+                var saves = Session.IsMultiplayerClient ? null : DV.Utils.SingletonBehaviour<SaveGameManager>.Instance;
+                return saves != null ? saves.data : null;
+            }
+        }
+
+        private void ReadRecent()
+        {
+            // From the save each time: another tablet may have added to it.
+            var saved = Saved;
+            if (saved != null)
+                recent.Read(saved.GetString(RecentKey));
+        }
+
+        private void KeepRecent(TrainCarLivery livery)
+        {
+            ReadRecent();
+            recent.Add(livery.id);
+            Saved?.SetString(RecentKey, recent.Written());
+        }
+
+        internal override string EmptyText => Section == Recent ? "The locos and cars you choose show here." : base.EmptyText;
 
         internal SpawnPage(TabletRadio radio) : base(radio) { }
 
@@ -80,6 +113,11 @@ namespace CommsTablet.Pages
                 if (spawner == null || !GameMembers.SpawnResolves)
                     return -1;
                 var state = GameMembers.GetSpawnState(spawner);
+                if (Section == Recent)
+                {
+                    var aiming = state == GameMembers.SpawnPickLoco || state == GameMembers.SpawnPickCarLivery || state == GameMembers.SpawnPickDestination ? LiveryAt(spawner) : null;
+                    return aiming == null ? -1 : entries.FindIndex(e => e.Livery == aiming);
+                }
                 if (state == GameMembers.SpawnPickLoco || (state == GameMembers.SpawnPickDestination && CategoryOf(spawner) == GameMembers.SpawnLoco))
                 {
                     if (Section != Locos)
@@ -103,6 +141,21 @@ namespace CommsTablet.Pages
                 var currentLivery = liveryIndex >= 0 && liveryIndex < liveries.Count ? liveries[liveryIndex] : null;
                 return currentLivery == null ? -1 : entries.FindIndex(e => e.Livery == currentLivery);
             }
+        }
+
+        /// <summary>The livery the spawner stands at, in the category it is in.</summary>
+        private static TrainCarLivery LiveryAt(CommsRadioCarSpawner spawner)
+        {
+            if (CategoryOf(spawner) == GameMembers.SpawnLoco)
+            {
+                var locos = GameMembers.SpawnLocos(spawner);
+                var at = GameMembers.SpawnLocoIndex(spawner);
+                return locos != null && at >= 0 && at < locos.Count ? locos[at] : null;
+            }
+            var type = TypeAt(spawner, GameMembers.SpawnCarTypeIndex(spawner));
+            var map = GameMembers.SpawnCarLiveries(spawner);
+            var index = GameMembers.SpawnCarLiveryIndex(spawner);
+            return type != null && map != null && map.TryGetValue(type, out var liveries) && liveries != null && index >= 0 && index < liveries.Count ? liveries[index] : null;
         }
 
         private static int CategoryOf(CommsRadioCarSpawner spawner) => System.Convert.ToInt32(GameMembers.SpawnCategory.GetValue(spawner));
@@ -136,6 +189,28 @@ namespace CommsTablet.Pages
                         Add(new Entry(null, locos[i]), new Tile(LiveryName(locos[i]), locos[i].icon, locos[i]));
                     else
                         Locked(LiveryName(locos[i]), locos[i]);
+                }
+                return;
+            }
+            if (Section == Recent)
+            {
+                ReadRecent();
+                var known = GameMembers.SpawnLocos(spawner);
+                var cars = GameMembers.SpawnCarLiveries(spawner);
+                foreach (var id in recent.Ids)
+                {
+                    // A null type is a loco's, as in LOCOS.
+                    var loco = known?.FirstOrDefault(l => l != null && l.id == id);
+                    if (loco != null)
+                    {
+                        if (GameMembers.SpawnLiveryUnlocked(loco))
+                            Add(new Entry(null, loco), new Tile(LiveryName(loco), loco.icon, loco));
+                        continue;
+                    }
+                    var type = cars?.Keys.FirstOrDefault(t => t != null && cars[t] != null && cars[t].Any(l => l != null && l.id == id));
+                    var livery = type != null ? Unlocked(spawner, type).FirstOrDefault(l => l.id == id) : null;
+                    if (livery != null)
+                        Add(new Entry(type, livery), new Tile(LiveryName(livery), livery.icon, livery));
                 }
                 return;
             }
@@ -194,11 +269,11 @@ namespace CommsTablet.Pages
             if (tile < 0 || tile >= entries.Count || spawner == null || !GameMembers.SpawnResolves)
                 return;
             Notice = null;
-            if (Section == Locos)
+            if (Section != Cars)
             {
                 var livery = entries[tile].Livery;
                 if (livery != null)
-                    Choose(GameMembers.SpawnLoco, null, livery);
+                    Choose(entries[tile].Type == null ? GameMembers.SpawnLoco : GameMembers.SpawnCar, entries[tile].Type, livery);
                 return;
             }
             if (openType == null)
@@ -232,6 +307,7 @@ namespace CommsTablet.Pages
         private void Choose(int category, TrainCarType_v2 type, TrainCarLivery livery)
         {
             remembered = (category, type, livery);
+            KeepRecent(livery);
             var spawner = Radio.Spawner;
             Radio.Drive(this, spawner.confirmSound, () =>
             {

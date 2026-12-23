@@ -474,6 +474,7 @@ namespace CommsTablet.Status
             }
             cut.Kind = Kind(job.jobType);
             cut.State = State(job.State);
+            cut.SecondsLeft = JobGuide.SecondsLeft(job);
             if (jobTo.TryGetValue(first, out var known) && known.job == job && Time.unscaledTime - known.at < JobSeconds)
             {
                 cut.To = known.to;

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CommsTablet.Core.Ahead;
 using CommsTablet.Core.Tracks;
 using UnityEngine;
 
@@ -32,6 +33,15 @@ namespace CommsTablet.Map
         public int Cars;
         public TrainCar Loco;
 
+        /// <summary>How the train brakes: from its mass, and how much of it is on cars the loco's air reaches (#498).</summary>
+        public BrakeRate Brakes;
+
+        /// <summary>What its locos can pull it up (#499); null where the game does not say.</summary>
+        public TrainPull Pull;
+
+        /// <summary>Changes with <see cref="Pull"/>.</summary>
+        public int PullKey;
+
         /// <summary>The train's coupled ends, named from its loco and so the same whichever way it runs.</summary>
         public TrainEnd LocoFrontEnd, LocoRearEnd;
 
@@ -47,6 +57,9 @@ namespace CommsTablet.Map
 #if !PUBLIC_RELEASE
         /// <summary>As if the player had no train, for the self-test.</summary>
         internal static bool NoTrainForTest;
+
+        /// <summary>As if the train ran at this speed toward its loco's front, in m/s, for the self-test.</summary>
+        internal static float? SpeedForTest;
 #endif
 
         internal static void Forget()
@@ -77,6 +90,9 @@ namespace CommsTablet.Map
                 lastReverser = 0;
             }
             var speed = loco.GetForwardSpeed();
+#if !PUBLIC_RELEASE
+            speed = SpeedForTest ?? speed;
+#endif
             if (Mathf.Abs(speed) > MovingSpeed)
                 facing = speed > 0 ? 1 : -1;
             else
@@ -116,7 +132,30 @@ namespace CommsTablet.Map
             foreach (var (car2, _) in reached)
                 train.CarsFromFarthest.Add(car2);
             train.CarsFromFarthest.Add(loco);
+            train.Brakes = BrakesOf(train);
+            train.Pull = AheadPull.For(train, out train.PullKey);
             return train;
+        }
+
+        // The game's brake force goes by each car's mass, times its type's own multiplier. A car past a parted
+        // hose or a closed cock is in another brakeset, and one cut out does not brake: they are only pushed along.
+        private static BrakeRate BrakesOf(AheadTrain train)
+        {
+            var realistic = BrakesLink.Active;
+            var air = train.Loco.brakeSystem != null ? train.Loco.brakeSystem.brakeset : null;
+            double mass = 0, braked = 0;
+            foreach (var car in train.CarsFromFarthest)
+            {
+                if (car.massController == null)
+                    continue;
+                var own = (double)car.massController.TotalMass;
+                mass += own;
+                if (car.brakeSystem == null || (car != train.Loco && (air == null || car.brakeSystem.brakeset != air)) || (realistic && BrakesLink.CutOut(car) == true))
+                    continue;
+                braked += own * (car.carLivery != null && car.carLivery.parentType != null && car.carLivery.parentType.brakes != null
+                    ? car.carLivery.parentType.brakes.brakingForcePerBogieMultiplier : 1);
+            }
+            return BrakeRate.For(braked, mass, train.Length, realistic);
         }
 
         private static TrainCar LocoOf(TrainCar car)

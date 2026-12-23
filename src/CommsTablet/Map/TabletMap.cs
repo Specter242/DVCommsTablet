@@ -363,7 +363,7 @@ namespace CommsTablet.Map
         private static string SettingsOf(BookletPage page, TrackNetwork network)
         {
             settingsText.Clear().Append(page.Source.Name).Append(view.ToString()).Append('|');
-            settingsText.Append(picked?.Track ?? -1).Append('|').Append(AheadRoute.Destination?.Track ?? -1).Append('|');
+            settingsText.Append(picked?.Track ?? -1).Append('|').Append(AheadRoute.Destination?.Track ?? -1).Append('|').Append(AheadRoute.Avoided.Revision).Append('|');
             foreach (var s in page.Schematic.Switches)
             {
                 var j = s.Junction >= 0 && s.Junction < network.Junctions.Length ? network.Junctions[s.Junction] : null;
@@ -392,6 +392,8 @@ namespace CommsTablet.Map
                 var d = s.LegDirections[(int)leg.Value];
                 BookletRenderer.Line(px(s.Point.X, s.Point.Z), px(s.Point.X + d.X * 22, s.Point.Z + d.Z * 22), 6, SetColor);
             }
+            foreach (var track in AheadRoute.Avoided.Tracks)
+                Crosses(page, network, track, px);
             Mark(page, network, AheadRoute.Destination, DestinationColor, px);
             if (picked != null && (AheadRoute.Destination == null || picked.Track != AheadRoute.Destination.Track))
                 Mark(page, network, picked, PickedColor, px);
@@ -426,6 +428,26 @@ namespace CommsTablet.Map
                 return;
             foreach (var (run, a, b) in page.Stretch(goal.Track, 0, network.Graph.Length(goal.Track)))
                 Along(px, run, Math.Min(a, b), Math.Max(a, b), 12, AsDrawn(color));
+        }
+
+        // A track to keep off, crossed out along its length: at least once, and as far apart however near the map is.
+        private static void Crosses(BookletPage page, TrackNetwork network, int track, Func<double, double, Vector2> px)
+        {
+            const double apart = 44, arm = 8;
+            foreach (var (run, a, b) in page.Stretch(track, 0, network.Graph.Length(track)))
+            {
+                double low = Math.Min(a, b), length = Math.Abs(b - a);
+                var count = Math.Max(1, Math.Min(400, (int)(length * view.Scale / apart)));
+                for (var i = 0; i < count; i++)
+                {
+                    var spot = run.Drawn.Between(low + length * (i + 0.5) / count, low + length * (i + 0.5) / count + 0.01);
+                    if (spot.Length == 0)
+                        continue;
+                    double x = spot[0].X, z = spot[0].Z, d = arm / view.Scale;
+                    foreach (var side in new[] { 1, -1 })
+                        BookletRenderer.Line(px(x - d, z - d * side), px(x + d, z + d * side), 5, AsDrawn(DestinationColor));
+                }
+            }
         }
 
         private static void Along(Func<double, double, Vector2> px, BookletRun run, double a, double b, float width, Color color)
@@ -751,6 +773,19 @@ namespace CommsTablet.Map
                     owner.BackToAhead();
                 }
             }
+            else if (picked != null)
+            {
+                // In CLEAR's place while a track is picked (#500).
+                var avoid = !AheadRoute.Avoided.Contains(picked.Track);
+                if (Button(S(x, PickY + 58, 128, 52), avoid ? "AVOID" : "ALLOW", Plate))
+                {
+                    AheadRoute.Avoid(picked.Track, picked.Name, avoid);
+                    owner.Notice = avoid ? $"Routes keep off {picked.Name} unless there is no other way" : $"Routes may use {picked.Name} again";
+                    picked = null;
+                    dirty = true;
+                    Changed();
+                }
+            }
             else if (AheadRoute.Destination != null && Button(S(x, PickY + 58, 128, 52), "CLEAR", Plate))
             {
                 owner.Notice = $"Track Ahead no longer routes to {AheadRoute.Destination.Name}";
@@ -833,7 +868,8 @@ namespace CommsTablet.Map
         /// <summary>
         /// What a press at a map point does: on the route map a station's
         /// badge opens its overview; else the switch nearest it throws; else
-        /// an overview's capsule opens its yard; else the track there is picked.
+        /// an overview's capsule opens its yard, or the track there is picked,
+        /// whichever is nearer.
         /// </summary>
         private static void Press(MapPage owner, Booklet book, TrackNetwork network, BookletPage page, float lx, float ly)
         {
@@ -854,13 +890,15 @@ namespace CommsTablet.Map
                 Throw(owner, network, drawn);
                 return;
             }
-            var capsule = page.CapsuleAt(px, py, radius);
-            if (capsule != null && page.Station != null && book.Find(page.Station)?.Find(capsule) != null)
+            // The nearer of the two: a yard's capsule is drawn close to the tracks that join it.
+            var place = page.TrackAt(px, py, radius, out var toTrack);
+            var capsule = page.CapsuleAt(px, py, radius, out var toCapsule);
+            if (capsule != null && (!place.HasValue || toCapsule < toTrack)
+                && page.Station != null && book.Find(page.Station)?.Find(capsule) != null)
             {
                 Nav(owner, book, PageRef.OfYard(page.Station, capsule));
                 return;
             }
-            var place = page.TrackAt(px, py, radius);
             if (place.HasValue)
                 Pick(owner, network, page, place.Value);
         }
@@ -876,8 +914,10 @@ namespace CommsTablet.Map
             else
             {
                 var where = page.Station == null || string.IsNullOrEmpty(page.Yard) ? page.Station : $"{page.Station}-{page.Yard}";
-                picked = AheadGoal.ForPlace(network, place, where);
-                owner.Notice = $"{picked.Name}: press ROUTE to go there";
+                picked = AheadGoal.PickOnMap(network, place, where);
+                owner.Notice = forAhead ? $"{picked.Name}: press ROUTE to go there"
+                    : AheadRoute.Avoided.Contains(picked.Track) ? $"{picked.Name}, which you avoid: ROUTE to go there, ALLOW to use it again"
+                    : $"{picked.Name}: ROUTE to go there, AVOID to keep routes off it";
             }
             dirty = true;
             Changed();

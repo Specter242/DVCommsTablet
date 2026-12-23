@@ -110,6 +110,29 @@ namespace CommsTablet.Tablet
         }
     }
 
+    // Keep the stock choices first. Left and right use the same clearance and rotation,
+    // with the mount 6 cm in from the edge of the case. Normal placement, collision
+    // checks, save and reload all use the game's attachment transform.
+    [HarmonyPatch(typeof(Mount), nameof(Mount.GetAttachmentPositions))]
+    internal static class TabletSideMounts
+    {
+        [HarmonyPostfix]
+        private static void Postfix(GadgetBase gadget, ref AttachmentPosition[] __result)
+        {
+            if (!(gadget is TabletGadget) || __result == null || __result.Length == 0)
+                return;
+            var count = __result.Length;
+            Array.Resize(ref __result, count * 3);
+            for (var i = 0; i < count; i++)
+            {
+                var shift = __result[i].rotation * Vector3.right * (TabletItem.Size.x / 2f - 0.06f);
+                __result[count + i] = __result[2 * count + i] = __result[i];
+                __result[count + i].offset -= shift;
+                __result[2 * count + i].offset += shift;
+            }
+        }
+    }
+
     /// <summary>
     /// The stock gadget item's placement, for the tablet only, while it is
     /// aimed at a free mount (<see cref="TabletMount"/>): a press elsewhere
