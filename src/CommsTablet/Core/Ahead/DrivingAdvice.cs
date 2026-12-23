@@ -93,6 +93,38 @@ namespace CommsTablet.Core.Ahead
             return null;
         }
 
+        /// <summary>
+        /// Whether a car stands on the way still to run that did not stand
+        /// there in the <paramref name="before"/> snapshot (the one the route
+        /// was searched with). A car that only shifted still overlaps where it
+        /// stood, so slack taken up is not a new car.
+        /// </summary>
+        public static bool NewCars(AheadPath path, double nose,
+            IReadOnlyDictionary<int, List<(double Low, double High)>> standing,
+            IReadOnlyDictionary<int, List<(double Low, double High)>> before)
+        {
+            if (ReferenceEquals(standing, before))
+                return false;
+            foreach (var leg in path.Legs)
+            {
+                if (leg.End <= nose || !standing.TryGetValue(leg.Track, out var cars))
+                    continue;
+                var from = leg.OffsetAt(Math.Max(nose, leg.Start));
+                var low = Math.Min(from, leg.To);
+                var high = Math.Max(from, leg.To);
+                List<(double Low, double High)> known = null;
+                before?.TryGetValue(leg.Track, out known);
+                foreach (var car in cars)
+                {
+                    if (car.High < low || car.Low > high)
+                        continue;
+                    if (known == null || !known.Exists(k => k.Low <= car.High && k.High >= car.Low))
+                        return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>Room from the entrance to the first standing car or far end,
         /// less the train length. Negative means the whole train will not fit.</summary>
         public static double? Spare(AheadPath path, int destination, double length, double trainLength,

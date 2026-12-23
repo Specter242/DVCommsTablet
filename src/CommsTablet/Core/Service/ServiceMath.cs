@@ -80,6 +80,11 @@ namespace CommsTablet.Core.Service
         public const double Step = 2;
         /// <summary>The least of the window that must be sampled for a rate, in seconds.</summary>
         public const double Least = 20;
+        /// <summary>
+        /// The longest time between two samples, in seconds: past it the page
+        /// was not read, and the distance run meanwhile is not known (#488).
+        /// </summary>
+        public const double MaxGap = 10;
         /// <summary>The least distance run for a rate by distance, in meters.</summary>
         public const double LeastRun = 200;
 
@@ -93,8 +98,8 @@ namespace CommsTablet.Core.Service
             if (samples.Count > 0)
             {
                 var last = samples[samples.Count - 1];
-                // A refill, or time run backward (a reload): start over.
-                if (amount > last.Amount + 1e-6 * Math.Max(1, Math.Abs(last.Amount)) || time < last.Time)
+                // A refill, time run backward (a reload), or a gap: start over.
+                if (amount > last.Amount + 1e-6 * Math.Max(1, Math.Abs(last.Amount)) || time < last.Time || time - last.Time > MaxGap)
                     samples.Clear();
                 else if (time - last.Time < Step)
                     return;
@@ -105,6 +110,9 @@ namespace CommsTablet.Core.Service
         }
 
         public void Clear() => samples.Clear();
+
+        /// <summary>Whether it has been sampled long enough to tell: until then "not used" is not known either.</summary>
+        public bool Known => samples.Count >= 2 && samples[samples.Count - 1].Time - samples[0].Time >= Least;
 
         /// <summary>The amount used a second over the window; NaN with too short a window.</summary>
         public double PerSecond

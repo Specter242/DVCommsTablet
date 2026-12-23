@@ -221,7 +221,8 @@ namespace CommsTablet.Map
                 RouteRevision = AheadRoute.Revision,
             };
             var routeNeeded = goal != null && !showAligned;
-            var routeReady = !routeNeeded || (view != null && view.Routed && cachedPathComplete && AheadRoute.Stable);
+            var routeReady = !routeNeeded || (view != null && view.Routed && cachedPathComplete && AheadRoute.Stable
+                && !AheadRoute.CarsCameOnto(view.FullPath, network, train));
             if (hasCachedView && view != null && routeReady && key.Equals(cachedKey) && SwitchesMatch(junctions))
             {
                 view.UpdateTraffic();
@@ -365,7 +366,9 @@ namespace CommsTablet.Map
             Picture(new Rect(ChartX, ChartY, ChartW, ChartH), texture, textureVersion);
             ChartWords(view, start, total, span, marks);
             Rows(view);
-            Status = notice != null && Time.unscaledTime < noticeUntil ? notice : StatusLine(view);
+            Status = notice != null && Time.unscaledTime < noticeUntil ? notice
+                : view.Routed && Time.unscaledTime < AheadRoute.WentRoundUntil ? "Cars came to stand on the route; this way goes round them"
+                : StatusLine(view);
         }
 
         private static Look Look_Well => TabletSkin.Well;
@@ -588,8 +591,8 @@ namespace CommsTablet.Map
                 return AheadRoute.Note;
             foreach (var w in v.Waypoints)
             {
-                if (w.Kind == WaypointKind.Switch && Diverging(v.Network, path.Switches[w.SwitchIndex]))
-                    return $"{SwitchName(v.Network, path.Switches[w.SwitchIndex])} is set to diverge in {Km(w.Distance - v.Nose)}";
+                if (w.Kind == WaypointKind.Switch && Diverging(v.Network, v.FullPath.Switches[w.SwitchIndex]))
+                    return $"{SwitchName(v.Network, v.FullPath.Switches[w.SwitchIndex])} is set to diverge in {Km(w.Distance - v.Nose)}";
             }
             return path.End == AheadEnd.DeadEnd
                 ? $"The track ends in {Km(path.Length - v.Nose)}"

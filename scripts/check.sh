@@ -35,7 +35,7 @@ fi
 # CHECK_RF_DLL checks another Realistic Firing build than the installed one (a test build's, say); other
 # mods' DLLs given as arguments are required too (Realistic Brakes': its Core beside it).
 # Default auto-detected game mods stay optional when not installed.
-# DV Car Changer's and Double Track's pinned assemblies (scripts/fetch-check-mods.sh), when fetched.
+# DV Car Changer's pinned assemblies (scripts/fetch-check-mods.sh), when fetched.
 check_args=(
     "$dv/DerailValley_Data/Managed"
     --optional "$dv/Mods/Multiplayer/Multiplayer.dll"
@@ -50,7 +50,6 @@ else
     check_args+=(--optional "$dv/Mods/RealisticFiring/RealisticFiring.dll")
 fi
 [[ -f "$repo/.deps/DVCarChanger/CarChanger.Game.dll" ]] && check_args+=(--require "$repo/.deps/DVCarChanger/CarChanger.Common.dll" --require "$repo/.deps/DVCarChanger/CarChanger.Game.dll")
-[[ -f "$repo/.deps/DoubleTrack/DoubleTrack.dll" ]] && check_args+=(--require "$repo/.deps/DoubleTrack/DoubleTrack.dll")
 check_args+=("$@")
 
 exe="$project/bin/Release/net48/CommsTablet.Check.exe"

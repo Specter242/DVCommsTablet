@@ -90,6 +90,14 @@ namespace CommsTablet.Map
             {
                 Main.Mod?.Logger.LogException("Could not ask the guest apps for their icons while the world loaded", e);
             }
+            try
+            {
+                Tablet.TabletArt.Prefetch();
+            }
+            catch (Exception e)
+            {
+                Main.Mod?.Logger.LogException("Could not draw the home screen's symbols while the world loaded", e);
+            }
         }
 
         private static IEnumerator PrepareLater()

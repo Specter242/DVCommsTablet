@@ -29,13 +29,8 @@ namespace CommsTablet.Status
             var limit = ahead?.Profile.KmhAt(ahead.Nose) ?? 0;
             var restriction = limit > 0 ? $"Limit {Core.Units.UnitFormat.LimitText(limit, us)}" : "Limit unavailable";
             var next = "No lower limit shown";
-            if (ahead != null)
-                foreach (var run in ahead.Profile.Limits)
-                    if (run.From > ahead.Nose && run.Kmh < limit)
-                    {
-                        next = $"{Core.Units.UnitFormat.LimitText(run.Kmh, us)} in {TabletAhead.Km(run.From - ahead.Nose)}";
-                        break;
-                    }
+            if (ahead?.Profile.NextDrop(ahead.Nose) is Core.Ahead.LimitRun drop)
+                next = $"{Core.Units.UnitFormat.LimitText(drop.Kmh, us)} in {TabletAhead.Km(drop.From - ahead.Nose)}";
             Tile(16, 142, 454, "SPEED", now, restriction, null, true);
             Tile(482, 142, 582, "NEXT LOWER LIMIT", ahead == null ? "—" : next,
                 ahead == null ? "Board a train to see the line" : $"Grade {ahead.Profile.GradeAt(ahead.Nose):+0.0;-0.0;0.0} %", null);

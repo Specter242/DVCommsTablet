@@ -319,7 +319,8 @@ namespace CommsTablet.Tablet
         public static string GiveToPlayer()
         {
             var camera = PlayerManager.ActiveCamera;
-            if (camera == null)
+            // The main menu has a camera of its own, but no player and nowhere to keep an item.
+            if (camera == null || PlayerManager.PlayerTransform == null || !WorldStreamingInit.IsLoaded || SingletonBehaviour<StorageController>.Instance == null)
                 return "No tablet: load a game first";
             if (!Session.MayGiveItems)
                 return "In multiplayer, only the host can give tablets";

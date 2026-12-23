@@ -61,6 +61,7 @@ namespace CommsTablet.Tablet
         private readonly Image[] tabPlates = new Image[MaxTabs];
         private readonly Text[] tabNames = new Text[MaxTabs];
         private readonly GameObject[] tabButtons = new GameObject[MaxTabs];
+        private readonly BoxCollider[] tabHits = new BoxCollider[MaxTabs];
         private readonly List<TabletPage> tabPages = new List<TabletPage>();
         private readonly Image[] sectionPlates = new Image[MaxSections], tilePlates = new Image[PerPage];
         private readonly Text[] sectionNames = new Text[MaxSections], tileNames = new Text[PerPage];
@@ -68,6 +69,7 @@ namespace CommsTablet.Tablet
         private readonly GameObject[] sectionButtons = new GameObject[MaxSections], tileButtons = new GameObject[PerPage];
         // The home screen's icons: a shadow, a badge, the game's picture (or a drawn symbol), and a name.
         private readonly RawImage[] appShadows = new RawImage[AppsPerPage], appBadges = new RawImage[AppsPerPage], appGlyphs = new RawImage[AppsPerPage];
+        private readonly uint[] appGlyphUpdates = new uint[AppsPerPage];
         private readonly Image[] appArt = new Image[AppsPerPage];
         private readonly Text[] appNames = new Text[AppsPerPage];
         private readonly GameObject[] appButtons = new GameObject[AppsPerPage];
@@ -383,7 +385,8 @@ namespace CommsTablet.Tablet
                 var area = TabArea(i, tabPages.Count);
                 Place(tabPlates[i].rectTransform, area, ref changed);
                 Place(tabNames[i].rectTransform, area, ref changed);
-                MoveButton(tabButtons[i], area);
+                if (tabHits[i] != null)
+                    Put(tabHits[i], area);
                 var current = tabPages[i] == page;
                 SetSprite(tabPlates[i], PanelSprite(current ? TabletArt.PlateOn : TabletArt.PlateOff), ref changed);
                 SetText(tabNames[i], tabPages[i].Tab, ref changed);
@@ -417,9 +420,12 @@ namespace CommsTablet.Tablet
                 {
                     var guestIcon = shown.Guest?.Icon;
                     SetTexture(appGlyphs[i], guestIcon ?? TabletArt.Glyph(shown.Glyph), ref changed);
-                    // A guest may update its Icon texture in-place via Texture2D.Apply().
-                    if (guestIcon != null)
+                    // A guest may update its icon in place: Texture2D.Apply counts up.
+                    if (guestIcon != null && guestIcon.updateCount != appGlyphUpdates[i])
+                    {
+                        appGlyphUpdates[i] = guestIcon.updateCount;
                         changed = true;
+                    }
                 }
                 // A tile that is on (the light) glows: its glyph bright, a warm halo round its badge.
                 var lit = shown.On != null && shown.On();
@@ -494,7 +500,7 @@ namespace CommsTablet.Tablet
                     sideViewRequests.Add((tile.Livery, tile.Theme, tile.Car));
             }
             SideViews.Pin(this, sideViewRequests);
-            SideViews.Request(sideViewRequests);
+            SideViews.Request(this, sideViewRequests);
             for (var i = 0; i < PerPage; i++)
             {
                 var index = first + i;
@@ -746,7 +752,10 @@ namespace CommsTablet.Tablet
                 if (layerFailed != page.Name)
                     Main.Mod?.Logger.LogException($"The tablet's {page.Name} page failed to draw", e);
                 layerFailed = page.Name;
-                drewChange = layerSurface.Run(() => { });
+                drewChange = layerSurface.Run(() => TabletSkin.Label(new Rect(60, 340, 960, 120),
+                    $"{page.Name} could not be drawn.\nThe mod's log says why; please send it with a report.", TabletSkin.Centered(TabletSkin.SoftText)));
+                PlaceMapButton(UnityEngine.Rect.zero);
+                return drewChange;
             }
             PlaceMapButton(page.PressArea);
             return drewChange;
@@ -1130,20 +1139,6 @@ namespace CommsTablet.Tablet
             : count > 4 ? new Rect(260 + i * 164, 12, 156, 64)
             : new Rect(260 + i * 200, 12, 188, 64);
 
-        /// <summary>Moves a button built at <see cref="AddButton(string, Rect, System.Action)"/> to <paramref name="area"/>.</summary>
-        private static void MoveButton(GameObject button, Rect area)
-        {
-            if (button == null)
-                return;
-            var center = new Vector3((area.center.x - Width * 0.5f) * PixelSize, (Height * 0.5f - area.center.y) * PixelSize + ScreenRaise,
-                ButtonFront + ButtonDepth * 0.5f);
-            var size = new Vector3(area.width * PixelSize, area.height * PixelSize, ButtonDepth);
-            if (button.transform.localPosition != center)
-                button.transform.localPosition = center;
-            var collider = button.GetComponent<BoxCollider>();
-            if (collider != null && collider.size != size)
-                collider.size = size;
-        }
         private static Rect SectionArea(int i) => new Rect(12 + i * 212, 88, 200, 56);
         private static Rect TileArea(int i) => new Rect(12 + i % Columns * 356, 156 + i / Columns * 206, 344, 196);
         private static Rect TilePicture(int i) { var t = TileArea(i); return new Rect(t.x + 16, t.y + 12, t.width - 32, 124); }
@@ -1193,7 +1188,12 @@ namespace CommsTablet.Tablet
                 tabPlates[i] = Panel("Tab", TabArea(i), TabletArt.PlateOff);
                 tabNames[i] = Words("Tab name", TabArea(i), 27, TextAnchor.MiddleCenter, TabletArt.Text);
                 var index = i;
-                if (!controlsBuilt) tabButtons[i] = AddButton("tab " + i, TabArea(i), () => PressTab(index));
+                if (!controlsBuilt)
+                {
+                    // Placed anew for each app's count of tabs, so its collider moves and the button does not (#489).
+                    tabButtons[i] = AddSlot("tab " + i, () => PressTab(index), out tabHits[i]);
+                    Put(tabHits[i], TabArea(i));
+                }
             }
 
             // The home screen.

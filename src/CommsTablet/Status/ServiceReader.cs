@@ -22,6 +22,8 @@ namespace CommsTablet.Status
         internal double Amount, Capacity;
         /// <summary>Seconds and meters left at the current rate; NaN until known.</summary>
         internal double SecondsLeft = double.NaN, MetersLeft = double.NaN;
+        /// <summary>Whether its use has been sampled long enough to say how fast it goes, or that it is not in use.</summary>
+        internal bool RateKnown;
         internal double Normalized => Capacity > 0 ? Amount / Capacity : double.NaN;
     }
 
@@ -287,7 +289,9 @@ namespace CommsTablet.Status
             u.Type = f.Type;
             // The distance run, for the rate by distance.
             runs.TryGetValue(car, out var run);
-            run += Math.Abs(car.GetForwardSpeed()) * dt;
+            // Not across a gap, whose speed is not known: the samples start over then (UseRate.MaxGap).
+            if (dt <= UseRate.MaxGap)
+                run += Math.Abs(car.GetForwardSpeed()) * dt;
             runs[car] = run;
 
             // Realistic Firing's oil-burning S282 keeps its oil in the tender's coal space, a litre a unit, and the
@@ -306,6 +310,7 @@ namespace CommsTablet.Status
                 rate.Add(Time.time, s.Amount, run);
                 if (ServiceRules.HasRange(s.Kind))
                 {
+                    s.RateKnown = rate.Known;
                     s.SecondsLeft = rate.SecondsLeft(s.Amount);
                     s.MetersLeft = rate.MetersLeft(s.Amount);
                 }
@@ -475,6 +480,7 @@ namespace CommsTablet.Status
 
         private static readonly Dictionary<int, ServiceWay> ways = new Dictionary<int, ServiceWay>();
         private static readonly List<(Core.Tracks.TrackPosition, Core.Tracks.TrackDirection)> starts = new List<(Core.Tracks.TrackPosition, Core.Tracks.TrackDirection)>(2);
+        private static readonly List<(int Track, double From, double To)> standsOn = new List<(int, double, double)>();
         private static float searchedAt = float.NegativeInfinity;
         private static TrainView searchedFor;
         private static int searchedRevision;
@@ -514,6 +520,10 @@ namespace CommsTablet.Status
                 ways.Clear();
                 if (starts[0].Item1.Track >= 0)
                     NearestService.Search(network.Graph, starts, Map.ServiceStops.Spans, Map.TrainSpans.SelectedBranch(network), Map.ServiceStops.Reach, ways);
+                standsOn.Clear();
+                foreach (var car in cars)
+                    Map.TrainSpans.SpansOf(network, car, standsOn);
+                NearestService.Under(standsOn, Map.ServiceStops.Spans, ways);
             }
             foreach (var u in v.Units)
             {
@@ -535,7 +545,8 @@ namespace CommsTablet.Status
                     };
                     var supply = SupplyFor(what);
                     var level = supply.HasValue ? u.Supplies.Find(x => x.Kind == supply.Value) : null;
-                    if (level != null && level.Capacity > 0 && rates.TryGetValue(u.Car, out var mine) && mine.TryGetValue(level.Kind, out var rate) && !double.IsNaN(rate.PerMeter))
+                    // Sand goes in bursts: its rate says nothing of the way there (ServiceRules.HasRange).
+                    if (level != null && ServiceRules.HasRange(level.Kind) && level.Capacity > 0 && rates.TryGetValue(u.Car, out var mine) && mine.TryGetValue(level.Kind, out var rate) && !double.IsNaN(rate.PerMeter))
                         near.ArriveWith = Math.Max(-1, (level.Amount - rate.PerMeter * near.Meters) / level.Capacity);
                     u.Near.Add(near);
                 }

@@ -28,9 +28,8 @@ the game is not in the default Steam folder on Linux.
   targets, and its links to Multiplayer, Custom Car Loader, and Realistic
   Firing when those are installed. `PUBLIC_RELEASE=1 scripts/check.sh`
   checks the public build. `scripts/fetch-check-mods.sh` puts DV Car
-  Changer 1.5.4's and Double Track 2.1.1's assemblies (their GitHub
-  releases, SHA-256 pinned) in `.deps/`, and the check then holds the
-  Change page and the Double Track maps to those versions;
+  Changer 1.5.4's assemblies (its GitHub release, SHA-256 pinned) in
+  `.deps/`, and the check then holds the Change page to that version;
   `scripts/package.sh` always fetches them.
 - `scripts/package.sh` builds the public release zip in `dist/`.
 
@@ -53,6 +52,10 @@ guide). `src/CommsTablet/Guests/` is the host side.
 
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
+
+**1.0.1**: Track Ahead finds another way when cars come to stand on its
+route; fixes to SERVICE, SPOT and the tabs; and Double Track 2.2.0 or later
+draws its own switches in the books, so the tablet no longer does.
 
 **1.0.0**: Track Ahead's routes prefer the main line; LINE UP on a job's
 cut sets its switches; SPOT keeps the loco end at the left; and station

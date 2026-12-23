@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1 (2026-12-22)
+
+- **Track Ahead:** finds another way when cars come to stand on the route, and always names the next lower limit.
+- **Double Track:** its switches are now drawn by Double Track itself; update it to 2.2.0 or later to see them in the switch books and the Map app.
+- **SERVICE:** supply use and range say "measuring" until they are known, instead of showing wrong numbers after a break.
+- **SPOT:** measures a job's track, or one you picked, when both ends of the train are past it.
+- Fixed tabs in Tools and Train Status sometimes not taking a press.
+- The tablet now says so when a page can't be drawn or a car change doesn't go through.
+- Smaller fixes: a work train you buy joins the radio's list, SERVICE finds a pit stop under the middle of the train, and ITEMS no longer lists old tablets.
+
 ## 1.0.0 (2026-12-16)
 
 - **Track Ahead:** routes prefer the main line, the right-hand track on double track, and going around yards you only pass.

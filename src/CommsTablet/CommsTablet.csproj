@@ -54,10 +54,4 @@
     <None Include="Info.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Double Track's switch maps (Books/DoubleTrackBooks.cs), kept in the assembly. -->
-  <ItemGroup>
-    <EmbeddedResource Include="Books/routemap-normal.json" LogicalName="CommsTablet.Books.routemap-normal.json" />
-    <EmbeddedResource Include="Books/booklet-normal.json" LogicalName="CommsTablet.Books.booklet-normal.json" />
-  </ItemGroup>
-
 </Project>

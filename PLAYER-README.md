@@ -120,23 +120,16 @@ Paint, Rerail, and the like) ask you to take it in hand.
 - **Rearranged S282 / S060:** the Wheels page.
 - **DV Car Changer 1.5.4:** the Change page. Another version of Car
   Changer hides it until the tablet is updated for that version.
-- **Double Track 2.1.1:** its switches in the switch books (below).
+- **Double Track 2.2.0 or later:** its switches in the Map app (below).
 - **Realistic Firing, AI Engineer:** their apps (Firing, Engineers), and
   their own tablets retired.
 
 ## Double Tracked Valley's switches
 
-With Double Track 2.1.1 in its Normal layout, the switch books show its
-switches:
-- the route map is re-laid to fit its passing loops and double track;
-- the station booklet's yard pages get its switches;
-- Steel Mill gets a page for its hump yard.
-
-The paper books show them, and so does the Map app; with the
-Dispatcher license, press one to throw it. These maps are for Double
-Tracked Valley. They will be removed if Double Track's author asks, or once
-Double Track draws them itself. With another layout or version of Double
-Track, the books stay as the game makes them.
+Since 2.2.0, Double Track draws its switches in the switch books itself,
+with a page for Steel Mill's hump yard. The Map app shows them; with the
+Dispatcher license, press one to throw it. With an older Double Track, the
+books and the Map app show only the game's own switches: update it.
 
 ## Multiplayer
 

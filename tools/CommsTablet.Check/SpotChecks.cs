@@ -200,6 +200,18 @@ namespace CommsTablet.Check
             var backward = AheadPath.Aligned(g, new TrackPosition(siding, 150), TrackDirection.Backward, 800, _ => 0);
             check(SpotLine.Find(backward, siding, g.Length, out line) && line.Entry == -34 && line.Exit == 150 && !line.Buffer && line.Room(5) == 155,
                 "SPOT: facing the switch, the track runs on: the room ends when the nearest bogie leaves it", $"{line.Entry} {line.Exit} {line.Buffer} {line.Room(5)}");
+            // A 300 m train with 80 m past one end of a 150 m track and 70 m past the other.
+            var over = new TrackGraphBuilder();
+            var o1 = over.AddTrack(200, new MapPoint(0, 0), new MapPoint(200, 0));
+            var o2 = over.AddTrack(150, new MapPoint(200, 0), new MapPoint(350, 0));
+            var o3 = over.AddTrack(200, new MapPoint(350, 0), new MapPoint(550, 0));
+            over.Join(o1, TrackEnd.End, o2, TrackEnd.Start);
+            over.Join(o2, TrackEnd.End, o3, TrackEnd.Start);
+            var inward = AheadPath.Aligned(over.Build(), new TrackPosition(o3, 80), TrackDirection.Backward, 400, _ => 0);
+            check(SpotLine.Within(inward, o2, 300, true, out line) && line.Entry == -230 && line.Exit == -80 && line.More(220) == -10 && line.Room(90) == 10,
+                "SPOT: a track under the middle of the train is measured back from its first end (#491)", $"{line.Entry} {line.Exit}");
+            check(SpotLine.Within(inward, o2, 300, false, out line) && line.Entry == -220 && line.Exit == -70 && !SpotLine.Within(inward, o3, 300, true, out _),
+                "SPOT: and from its last end; a track an end stands on is not one (#491)", $"{line.Entry} {line.Exit}");
             var away = AheadPath.Aligned(g, new TrackPosition(lead, 260), TrackDirection.Forward, 800, _ => 1);
             check(!SpotLine.Find(away, siding, g.Length, out _), "SPOT: a switch set the other way, the track is not on the path");
         }

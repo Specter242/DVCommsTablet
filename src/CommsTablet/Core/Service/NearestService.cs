@@ -123,6 +123,22 @@ namespace CommsTablet.Core.Service
             }
         }
 
+        /// <summary>
+        /// The targets the train stands over, into <paramref name="best"/> as here:
+        /// a search outward from its ends misses one wholly under its middle (#493).
+        /// </summary>
+        public static void Under(IReadOnlyList<(int Track, double From, double To)> train, IReadOnlyDictionary<int, List<CarSpan>> targets, Dictionary<int, ServiceWay> best)
+        {
+            foreach (var (track, from, to) in train)
+            {
+                if (!targets.TryGetValue(track, out var spans))
+                    continue;
+                foreach (var span in spans)
+                    if (span.Low <= Math.Max(from, to) && span.High >= Math.Min(from, to) && (!best.TryGetValue(span.Car, out var was) || was.Distance > 0))
+                        best[span.Car] = new ServiceWay(span.Car, 0, 0, 0);
+            }
+        }
+
         // A binary heap on distance.
         private static void Push(List<State> heap, State s)
         {

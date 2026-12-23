@@ -82,6 +82,12 @@ namespace CommsTablet.Check
             // Standing on a target.
             NearestService.Search(graph, new[] { (new TrackPosition(b, 65), TrackDirection.Forward) }, targets, lies, 25000, best);
             check(best.TryGetValue(0, out w0) && w0.Distance == 0, "standing at one, it is here");
+            // #493: a train over one with both ends past it finds it nowhere outward.
+            NearestService.Search(graph, new[] { (new TrackPosition(d, 100), TrackDirection.Forward), (new TrackPosition(d, 10), TrackDirection.Backward) }, targets, lies, 25000, best);
+            var missed = !best.ContainsKey(1);
+            NearestService.Under(new[] { (d, 10.0, 55.0), (d, 100.0, 55.0) }, targets, best);
+            check(missed && best.TryGetValue(1, out w1) && w1.Distance == 0 && w1.Throws == 0, "one under the train's middle is here (#493)", best.ContainsKey(1) ? w1.ToString() : "not found");
+            check(best.TryGetValue(2, out w2) && w2.Distance > 0, "and one it does not stand over is not", best.ContainsKey(2) ? w2.ToString() : "not found");
         }
 
         private static void Rates()
@@ -97,6 +103,12 @@ namespace CommsTablet.Check
             fresh.Add(0, 50, 0);
             fresh.Add(10, 49, 100);
             check(double.IsNaN(fresh.PerSecond) && double.IsNaN(fresh.SecondsLeft(49)), "SERVICE: under 20 s of samples, no rate yet");
+            check(!fresh.Known && r.Known, "SERVICE: whether a supply is in use is not known until sampled for 20 s (#488)");
+            var gap = new UseRate();
+            for (var t = 0; t <= 40; t += 2)
+                gap.Add(t, 100 - t, t * 10.0);
+            gap.Add(340, 50, 6000);
+            check(gap.Count == 1 && !gap.Known && double.IsNaN(gap.PerMeter), "SERVICE: after the page was away, the rate starts over (#488)", gap.Count.ToString());
             r.Add(62, 95, 620);
             check(r.Count == 1 && double.IsNaN(r.PerSecond), "SERVICE: a refill starts the rate over");
             var standing = new UseRate();

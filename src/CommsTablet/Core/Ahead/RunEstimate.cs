@@ -207,15 +207,8 @@ namespace CommsTablet.Core.Ahead
             if (marked >= 0 && marked != next)
                 found.Add(new AheadWaypoint(WaypointKind.Switch, line.Switches[marked].Distance, marked));
 
-            var now = profile.KmhAt(nose);
-            foreach (var run in profile.Limits)
-            {
-                if (run.From > nose && run.Kmh < now)
-                {
-                    found.Add(new AheadWaypoint(WaypointKind.LowerLimit, run.From, kmh: run.Kmh));
-                    break;
-                }
-            }
+            if (profile.NextDrop(nose) is LimitRun drop)
+                found.Add(new AheadWaypoint(WaypointKind.LowerLimit, drop.From, kmh: drop.Kmh));
 
             foreach (var run in profile.Grades)
             {

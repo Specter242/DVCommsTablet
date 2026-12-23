@@ -11,8 +11,9 @@ namespace CommsTablet.Map
     /// Keeps a route for the train and its goal. Searches run in the
     /// background from a copy of the switches and standing cars; meanwhile the
     /// last route stays up, for as long as the train is on it. The route is
-    /// searched again when the goal changes, when the train leaves it, and
-    /// when the train has stopped to reverse or sets off the other way.
+    /// searched again when the goal changes, when the train leaves it, when
+    /// the train has stopped to reverse or sets off the other way, and when
+    /// cars come to stand on it (#487).
     /// </summary>
     internal static class AheadRoute
     {
@@ -45,6 +46,10 @@ namespace CommsTablet.Map
         private static int trafficCount;
         private static TrainCar routedFront, routedRear;
         private static int routedCount;
+        // The standing cars the route in hand, and the search now running, were found with (#487).
+        private static Dictionary<int, List<(double Low, double High)>> routeTraffic, searchTraffic;
+        private static bool searchRound;
+        private const float RoundSeconds = 8;
         private static bool warned;
         private static bool lastStale = true;
 
@@ -73,6 +78,13 @@ namespace CommsTablet.Map
             }
         }
 
+        /// <summary>Until when to say that the route now goes round cars that came to stand on the last one.</summary>
+        internal static float WentRoundUntil { get; private set; }
+
+        /// <summary>Whether cars stand on the rest of this route that were not there when it was found: it is worth another search.</summary>
+        internal static bool CarsCameOnto(AheadPath path, TrackNetwork network, AheadTrain train) =>
+            routeTraffic != null && RouteSpace.NewCars(path, path.RouteStart, Traffic(network, train), routeTraffic);
+
         /// <summary>Why there is no route to show, or null.</summary>
         internal static string Note { get; private set; }
 
@@ -100,7 +112,9 @@ namespace CommsTablet.Map
             route = null;
             searchLeader = null;
             nextSearch = 0;
-            traffic = null;
+            traffic = routeTraffic = searchTraffic = null;
+            searchRound = false;
+            WentRoundUntil = 0;
             trafficFront = trafficRear = routedFront = routedRear = null;
             lastStale = true;
             Note = null;
@@ -142,6 +156,7 @@ namespace CommsTablet.Map
             var selected = network.Junctions;
             AheadPath path = null;
             ConsistEnd? leadNext = null;
+            var round = false;
             var stale = route == null;
             if (route != null)
             {
@@ -158,8 +173,9 @@ namespace CommsTablet.Map
                     && (leg.Pieces[piece].Length < 1e-6 || leg.Pieces[piece].Direction == leader.Outward))
                 {
                     var tail = EndOf(train, leg.Leader.Other());
-                    path = AheadPath.Routed(network.Graph, tail.At, tail.Outward.Reverse(), train.Length, route, along,
-                        wanted.Offset.HasValue ? (double?)null : train.Length + ArrivalMargin, j => selected[j].selectedBranch);
+                    // The route ends at the stop it was searched for (GoalIntoTrack), which is not always on
+                    // the goal's track: backing onto it, the leader runs on past.
+                    path = AheadPath.Routed(network.Graph, tail.At, tail.Outward.Reverse(), train.Length, route, along, null, j => selected[j].selectedBranch);
                     if (ReferenceEquals(wanted, Destination) && route.Legs.Count == 1 && path.Length - path.RouteStart < AtReversal && Math.Abs(towardLeader) < Stopped)
                     {
                         Destination = null;
@@ -171,6 +187,8 @@ namespace CommsTablet.Map
                         leadNext = leg.Leader.Other();
                         stale = true;
                     }
+                    else if (CarsCameOnto(path, network, train))
+                        stale = round = true;
                 }
                 else
                     stale = true;
@@ -180,7 +198,7 @@ namespace CommsTablet.Map
                 leadNext = RouteLead.ForSearch(train.SpeedTowardLocoFront);
             lastStale = stale;
             if (stale && search == null && Time.realtimeSinceStartup >= nextSearch)
-                Start(network, train, wanted, leadNext);
+                Start(network, train, wanted, leadNext, round);
             return path;
         }
 
@@ -198,9 +216,13 @@ namespace CommsTablet.Map
                     Main.Mod?.Logger.LogException("Track Ahead: a route search failed", done.Error);
                 warned = true;
             }
+            // Whatever it found, it knew of these cars: only others call for another search.
+            routeTraffic = searchTraffic;
             if (done.Route != null)
             {
                 route = done.Route;
+                if (searchRound && !done.ThroughCars)
+                    WentRoundUntil = Time.unscaledTime + RoundSeconds;
                 Note = null;
                 Revision++;
                 return;
@@ -216,12 +238,15 @@ namespace CommsTablet.Map
             Revision++;
         }
 
-        private static void Start(TrackNetwork network, AheadTrain train, AheadGoal wanted, ConsistEnd? leader)
+        private static void Start(TrackNetwork network, AheadTrain train, AheadGoal wanted, ConsistEnd? leader, bool round)
         {
             CancelSearch();
+            searchRound = round;
             nextSearch = Time.realtimeSinceStartup + SearchGap;
             searchLeader = leader;
-            search = new RouteSearch(network.Graph, RequestFor(network, train, wanted, leader));
+            var request = RequestFor(network, train, wanted, leader);
+            searchTraffic = traffic;
+            search = new RouteSearch(network.Graph, request);
         }
 
         /// <summary>What to search for, with copies of what the search must not read from the game itself. Main thread.</summary>

@@ -283,6 +283,14 @@ namespace CommsTablet.Check
                   && Near(ways[2].Percent, 2, 0.01) && ways[3].Distance == 3000,
                 "Track Ahead: the list names the next lower limit, switch, steep grade, and the track's end, nearest first",
                 string.Join(" ", ways.Select(w => $"{w.Kind}@{w.Distance:F0}")));
+            var rising = Straight(1000, d => 0);
+            rising.SetPosted(new PostedLimits(new[] { new PostedSegment(0, 300, 50), new PostedSegment(300, 700, 100), new PostedSegment(700, 1000, 60) },
+                new[] { new PostedSegment(1000, 0, 50) }));
+            var risingPath = AheadPath.Aligned(new Func<TrackGraph>(() => { var one = new TrackGraphBuilder(); Add(one, 1000); return one.Build(); })(), new TrackPosition(0, 0), TrackDirection.Forward, 99999, _ => 0);
+            var risingProfile = AheadProfile.Build(risingPath, _ => rising);
+            check(risingProfile.NextDrop(100)?.Kmh == 60 && risingProfile.NextDrop(100)?.From == 700
+                  && AheadWaypoints.Pick(risingProfile, 100, _ => rising, s => false).Any(w => w.Kind == WaypointKind.LowerLimit && w.Kmh == 60),
+                "Track Ahead: a drop after a higher limit is named from before it (#490)", string.Join(" ", risingProfile.Limits.Select(r => $"{r.From:F0}:{r.Kmh}")));
             var past = AheadWaypoints.Pick(p, 1500, t => shapes[t], s => false);
             check(past.All(w => w.Distance > 1500), "Track Ahead: nothing behind the front of the train is listed");
         }
@@ -517,6 +525,16 @@ namespace CommsTablet.Check
             traffic.Remove(left);
             check(RouteSpace.FirstCar(turned, 100, traffic) == 400 && RouteSpace.FirstCar(trailing, 100, traffic) == null,
                 "distance counts the reversal and measures the other branch from its far end");
+            var known = new Dictionary<int, List<(double Low, double High)>> { [right] = new List<(double, double)> { (900, 930) } };
+            var shifted = new Dictionary<int, List<(double Low, double High)>> { [right] = new List<(double, double)> { (902, 932) } };
+            var spawned = new Dictionary<int, List<(double Low, double High)>> { [right] = new List<(double, double)> { (900, 930), (940, 960) } };
+            var beyond = new Dictionary<int, List<(double Low, double High)>> { [right] = new List<(double, double)> { (900, 930), (100, 120) } };
+            var behind = new Dictionary<int, List<(double Low, double High)>> { [left] = new List<(double, double)> { (700, 720) } };
+            check(!RouteSpace.NewCars(turned, 100, known, known) && !RouteSpace.NewCars(turned, 100, shifted, known) && RouteSpace.NewCars(turned, 100, spawned, known),
+                "a cut that comes to stand on the route is new; one it was found with, or that only shifted, is not (#487)");
+            check(RouteSpace.NewCars(turned, 100, known, new Dictionary<int, List<(double Low, double High)>>())
+                  && !RouteSpace.NewCars(turned, 100, beyond, known) && !RouteSpace.NewCars(turned, 100, behind, known),
+                "cars past the route's end or behind the train's front are not on it (#487)");
             traffic.Clear();
             check(RouteSpace.Spare(turned, right, 1000, 100, traffic) == 900 && RouteSpace.Spare(prefix, right, 1000, 100, traffic) == null,
                 "empty track spare length and an incomplete path are distinct");

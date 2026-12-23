@@ -809,12 +809,12 @@ namespace CommsTablet.Status
                 Label(new Rect(bar.xMax + 84, y, ColWidth - 112 - 140 - 84, Row), Range(s), Soft22.Sized(20, 12));
         }
 
-        /// <summary>"18 min · 22 km", "not in use".</summary>
+        /// <summary>"18 min · 22 km", "not in use", or "measuring" until there are samples enough to say.</summary>
         private static string Range(SupplyLevel s)
         {
             if (!double.IsNaN(s.SecondsLeft))
                 return ServiceRules.Duration(s.SecondsLeft) + (double.IsNaN(s.MetersLeft) ? "" : " · " + ServiceRules.Distance(s.MetersLeft, TabletUnits.Lengths));
-            return "not in use";
+            return s.RateKnown ? "not in use" : "measuring";
         }
 
         /// <summary>"Water   OWN · 2.4 km ahead · lined", with what would be left on arriving when that is short.</summary>

@@ -84,7 +84,7 @@ namespace CommsTablet.Check
             Targets();
             Mounting();
             LoadSites();
-            SwitchBooks(mods);
+            SwitchBooks();
             GuestBinding();
             SettingsActions();
             StartingKit();
@@ -742,12 +742,9 @@ namespace CommsTablet.Check
 
         /// <summary>
         /// The switch books: the touch cells the map reads, sized from the
-        /// map's own grid, and Double Track's maps (CommsTablet.Books), their
-        /// drawings, Harmony targets, order, and stand-down rule. With Double
-        /// Track 2.1.1's assembly given (scripts/fetch-check-mods.sh), the list
-        /// of its switches the maps read must be there.
+        /// map's own grid (Double Track's re-laid route map has another than the game's).
         /// </summary>
-        private static void SwitchBooks(List<string> mods)
+        private static void SwitchBooks()
         {
             UnityEngine.Vector2 V(float x, float y) => new UnityEngine.Vector2(x, y);
             UnityEngine.Vector2Int G(int x, int y) => new UnityEngine.Vector2Int(x, y);
@@ -763,50 +760,9 @@ namespace CommsTablet.Check
                 "a re-laid 40 x 40 route map's cell is 40 units (the game's touch area over the grid)");
             Check(Map.BookletReader.TouchArea(G(0, 0), G(40, 40)) == V(2000, 2000), "a grid the data lacks is taken as the given one");
 
-            var drawing = CommsTablet.Books.RouteMapBook.Spec;
-            Check(drawing != null && drawing.layout == "Normal" && drawing.grid == 40 && Math.Abs(drawing.Cell - 40f) < 1e-4f
-                  && drawing.switches.Count == 158 && drawing.doubleTrack.Count == 85 && drawing.stockCells.Count == 73
-                  && drawing.doubleTrack.Count + drawing.bookletOnly.Count == 114,
-                "the route map's drawing loads from the assembly: Normal, 40 x 40, 73 stock and 85 Double Track switches of its 114",
-                drawing == null ? "missing" : $"{drawing.layout} {drawing.grid} {drawing.switches.Count} {drawing.doubleTrack.Count} {drawing.stockCells.Count}");
-            var booklet = CommsTablet.Books.StationBooklet.Data;
-            Check(booklet != null && booklet.layout == "Normal" && booklet.doubleTrackTotal == 114 && booklet.pages.Count == 8
-                  && booklet.insert?.yardId == "H" && booklet.insert.after == booklet.insert.copyOf,
-                "the booklet's drawing loads from the assembly: Normal, 8 pages changed, Steel Mill H added after the page it copies",
-                booklet == null ? "missing" : $"{booklet.layout} {booklet.doubleTrackTotal} {booklet.pages.Count} {booklet.insert?.yardId}");
-
-            var targets = CommsTablet.Books.DoubleTrackBooks.Targets().ToList();
-            Check(targets.Count == 4 && targets.All(t => t.Method != null), "the methods the books are drawn through exist",
-                string.Join(", ", targets.Where(t => t.Method == null).Select(t => t.Label)));
-            Check(AccessTools.Field(typeof(ChapterSelector), "allChapters")?.FieldType == typeof(List<ChapterSelector.PageBookChapter>)
-                  && AccessTools.Field(typeof(ChapterSelector.PageBookChapter), "startingPage") != null && AccessTools.Field(typeof(ChapterSelector.PageBookChapter), "endingPage") != null,
-                "the booklet's chapters (the hump yard's page goes in Steel Mill's)");
             Check(AccessTools.Field(typeof(JunctionGeneratedDataRuntime), "junctionWorldGridSize")?.IsPublic == true
                   && AccessTools.Field(typeof(JunctionGeneratedDataRuntime), "junctionStationGridSize")?.IsPublic == true,
                 "the level's own grids, unpatched (the touch area, and whether another mod re-laid the route map)");
-            Check(typeof(Junction.JunctionData).IsValueType, "a switch's data is copied, not shared, when a touch cell is made for it");
-            var patches = typeof(Main).Assembly.GetTypes().Where(t => t.Namespace == "CommsTablet.Books" && t.GetCustomAttributes<HarmonyPatch>().Any()).ToList();
-            var unordered = patches.Where(t => !(t.GetCustomAttribute<HarmonyAfter>()?.info.after is string[] after
-                                                 && new[] { "Interchanges", "DoubleTrack", "DoubleTrackMaps" }.All(after.Contains))).Select(t => t.Name).ToList();
-            Check(patches.Count == 6 && unordered.Count == 0, "each of the books' 6 patches runs after Interchange Yards', Double Track's and Double Track Maps'",
-                $"{patches.Count} patches; unordered: {string.Join(", ", unordered)}");
-            Check(CommsTablet.Books.DoubleTrackBooks.DrawnBy(new[] { ("Interchanges", "Interchanges"), ("CommsTablet", "CommsTablet") }) == null
-                  && CommsTablet.Books.DoubleTrackBooks.DrawnBy(new[] { ("Interchanges", "Interchanges"), ("DoubleTrackMaps", "DoubleTrackMaps") }) == "DoubleTrackMaps"
-                  && CommsTablet.Books.DoubleTrackBooks.DrawnBy(new[] { ("someone", "DoubleTrack") }) == "DoubleTrack",
-                "the tablet stands down for Double Track's or Double Track Maps' patches on the same methods, by owner or assembly, and not for others'");
-            var info = Path.Combine(Path.GetDirectoryName(typeof(Main).Assembly.Location), "Info.json");
-            var loadAfter = File.Exists(info) ? File.ReadAllText(info) : "";
-            Check(new[] { "\"DoubleTrack\"", "\"DoubleTrackMaps\"", "\"Interchanges\"" }.All(loadAfter.Contains),
-                "the tablet loads after Double Track, Double Track Maps and Interchange Yards (Info.json)");
-            if (mods.Contains("DoubleTrack"))
-            {
-                var added = AccessTools.Field(AccessTools.TypeByName("DoubleTrack.AllTracksPatch"), "AddedJunctions");
-                Check(added != null && added.IsStatic && added.FieldType == typeof(List<Junction>),
-                    "Double Track 2.1.1's list of the switches it built (DoubleTrack.AllTracksPatch.AddedJunctions)");
-                Check(CommsTablet.Books.BookSwitches.Loaded, "with Double Track's assembly, the maps find its list");
-            }
-            else
-                Check(!CommsTablet.Books.BookSwitches.Loaded, "without Double Track, the maps find no list and leave the books alone");
         }
 
         private static void Optional(List<string> mods)

@@ -65,6 +65,19 @@ namespace CommsTablet.Tablet
         /// <summary>A soft white halo for a tile that is on, tinted when drawn.</summary>
         public static Texture2D Glow => Live(ref glow, () => GlowTexture(176));
 
+        /// <summary>
+        /// Draws the home screen's art while the world loads: each symbol takes
+        /// some 10 ms, all in the first take-out's one frame otherwise (#388).
+        /// The apps with a symbol of the game's own are left out.
+        /// </summary>
+        internal static void Prefetch()
+        {
+            _ = Badge;
+            _ = Shadow;
+            foreach (var key in new[] { "workshop", "ahead", "status", "stations", "settings" })
+                Glyph(key);
+        }
+
         /// <summary>An app's symbol in white on clear, drawn once: see <see cref="Shapes"/>.</summary>
         public static Texture2D Glyph(string key)
         {

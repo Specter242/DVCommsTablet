@@ -366,6 +366,25 @@ namespace CommsTablet.Core.Ahead
             return i < 0 ? 0 : limits[i].Kmh;
         }
 
+        /// <summary>
+        /// The next place the limit drops past a distance, below the limit just
+        /// before it: 100 and then 60 ahead of a train under 50 is a drop to 60
+        /// (#490). Null when none is read.
+        /// </summary>
+        public LimitRun? NextDrop(double distance)
+        {
+            var before = KmhAt(distance);
+            foreach (var run in limits)
+            {
+                if (run.From <= distance)
+                    continue;
+                if (run.Kmh < before)
+                    return run;
+                before = run.Kmh;
+            }
+            return null;
+        }
+
         /// <summary>The lowest limit anywhere between two distances, in km/h.</summary>
         public int LowestKmh(double from, double to)
         {

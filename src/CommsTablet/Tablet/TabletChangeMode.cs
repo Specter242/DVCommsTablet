@@ -228,10 +228,17 @@ namespace CommsTablet.Tablet
             yield return null;
             if (adding == modification)
                 adding = null;
-            if (car != null)
-                CarChangerLink.Add(car, modification.Config);
-            if (this != null)
-                Redisplay();
+            var added = car != null && CarChangerLink.Add(car, modification.Config);
+            if (this == null)
+                yield break;
+            // The clashing ones are off already: say the new one did not go on, unless another car is chosen by now.
+            if (car != null && !added && Car == car)
+            {
+                Reason = $"Car Changer could not add {modification.Name}; what it clashed with is off";
+                Done(false);
+                yield break;
+            }
+            Redisplay();
         }
 
         private void Done(bool ok)

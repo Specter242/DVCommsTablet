@@ -21,7 +21,7 @@ namespace CommsTablet.Map
     /// junction data), as the network's indices.
     ///
     /// Other mods draw on the books as the game renders them (Double Track
-    /// Maps and Interchange Yards patch the render's page list and the
+    /// and Interchange Yards patch the render's page list and the
     /// junction data), so the pages are read from a copy of each render
     /// prefab that has been through that step. The copies are kept, inactive
     /// and far below the world, for <see cref="BookletRenderer"/> to draw the

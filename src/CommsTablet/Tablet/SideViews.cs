@@ -36,7 +36,9 @@ namespace CommsTablet.Tablet
         private static readonly Dictionary<TabletScreen, HashSet<(TrainCarLivery, PaintTheme)>> pinnedByScreen =
             new Dictionary<TabletScreen, HashSet<(TrainCarLivery, PaintTheme)>>();
         private static readonly List<TabletScreen> deadScreens = new List<TabletScreen>();
-        private static readonly List<(TrainCarLivery livery, PaintTheme theme, TrainCar car)> wanted = new List<(TrainCarLivery, PaintTheme, TrainCar)>();
+        // Each with the screen that asked: two tablets can be in view, one in hand and one mounted (#493).
+        private static readonly List<(TrainCarLivery livery, PaintTheme theme, TrainCar car, TabletScreen screen)> wanted =
+            new List<(TrainCarLivery, PaintTheme, TrainCar, TabletScreen)>();
         private static bool sceneHooked;
         private static GameObject host;
         private static Camera camera;
@@ -115,8 +117,17 @@ namespace CommsTablet.Tablet
 
         internal static void Unpin(TabletScreen screen)
         {
-            if (screen != null)
-                pinnedByScreen.Remove(screen);
+            if (ReferenceEquals(screen, null))
+                return;
+            pinnedByScreen.Remove(screen);
+            Drop(screen);
+        }
+
+        private static void Drop(TabletScreen screen)
+        {
+            for (var i = wanted.Count - 1; i >= 0; i--)
+                if (ReferenceEquals(wanted[i].screen, screen))
+                    wanted.RemoveAt(i);
         }
 
         private static bool IsPinned((TrainCarLivery, PaintTheme) key)
@@ -178,14 +189,14 @@ namespace CommsTablet.Tablet
         }
 
         /// <summary>
-        /// Makes these the views to draw next, in order: the tiles on screen.
-        /// Views asked for by a page no longer shown are dropped. A themed
+        /// Makes these the views to draw next for a screen, in order: its tiles.
+        /// Views it asked for by a page no longer shown are dropped. A themed
         /// view names the car it is for: Skin Manager paints by the car's data.
         /// </summary>
-        internal static void Request(IEnumerable<(TrainCarLivery livery, PaintTheme theme, TrainCar car)> views)
+        internal static void Request(TabletScreen screen, IEnumerable<(TrainCarLivery livery, PaintTheme theme, TrainCar car)> views)
         {
             EnsureSceneHook();
-            wanted.Clear();
+            Drop(screen);
             foreach (var view in views)
             {
                 if (view.livery == null)
@@ -193,7 +204,7 @@ namespace CommsTablet.Tablet
                 var key = (view.livery, view.theme);
                 if (!CanRetry(key) || Get(view.livery, view.theme) != null || IsWanted(key))
                     continue;
-                wanted.Add(view);
+                wanted.Add((view.livery, view.theme, view.car, screen));
             }
         }
 
@@ -204,7 +215,7 @@ namespace CommsTablet.Tablet
                 return;
             EnsureSceneHook();
             frame = Time.frameCount;
-            var (livery, theme, car) = wanted[0];
+            var (livery, theme, car, _) = wanted[0];
             wanted.RemoveAt(0);
             // A paint's view of a car deleted meanwhile: dropped, not failed, so a later car of that livery gets it.
             if (theme != null && car == null)

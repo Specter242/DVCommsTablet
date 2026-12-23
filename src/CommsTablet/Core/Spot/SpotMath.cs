@@ -150,6 +150,25 @@ namespace CommsTablet.Core.Spot
         }
 
         /// <summary>
+        /// Finds a track that lies wholly under the train, both ends past it
+        /// (#491): <paramref name="inward"/> runs from the train's first end
+        /// back along it. Measured, as <see cref="Find"/>'s, from the end the
+        /// train moves toward, so both its ends lie behind that end.
+        /// </summary>
+        public static bool Within(AheadPath inward, int track, double trainLength, bool fromFirst, out SpotLine line)
+        {
+            line = default;
+            foreach (var leg in inward.Legs)
+            {
+                if (leg.Track != track || leg.Start <= 0 || leg.End > trainLength)
+                    continue;
+                line = fromFirst ? new SpotLine(-leg.End, -leg.Start, false) : new SpotLine(leg.Start - trainLength, leg.End - trainLength, false);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// How much farther the train must move for the bogie farthest back
         /// (<paramref name="farthestBack"/> meters behind the end) to be on the
         /// track; 0 or less once it is.

@@ -193,11 +193,18 @@ namespace CommsTablet.Tablet
         }
 
         // A work train bought at the radio joins the radio's summon list
-        // only; this copy's is rebuilt here.
+        // only; this copy's is rebuilt here. One bought on the tablet joins no
+        // radio's: CCL's radio mode listens only while it is the one in use.
+        // So every other list not being chosen from is rebuilt too.
         private void WorkTrainBought(DV.ThingTypes.TrainCarLivery _)
         {
+            if (GameMembers.SummonRefresh == null)
+                return;
             if (Summon != null)
-                GameMembers.SummonRefresh?.Invoke(Summon);
+                GameMembers.SummonRefresh(Summon);
+            foreach (var other in Resources.FindObjectsOfTypeAll<CommsRadioCrewVehicle>())
+                if (other != Summon && other.gameObject.scene.IsValid() && other.CurrentState == CommsRadioCrewVehicle.State.EnterSpawnMode)
+                    GameMembers.SummonRefresh(other);
         }
 
         // The display's texts and the direction arrow are read onto the

@@ -84,7 +84,7 @@ namespace CommsTablet.Pages
         private static bool Offered(InventoryItemSpec spec)
         {
             if (string.IsNullOrEmpty(spec.ItemPrefabName) || spec.ItemPrefabName == TabletItem.PrefabName
-                || Array.IndexOf(Left, spec.ItemPrefabName) >= 0)
+                || Guests.GuestRegistry.Retires(spec.ItemPrefabName) || Array.IndexOf(Left, spec.ItemPrefabName) >= 0)
                 return false;
             foreach (var component in spec.GetComponents<Component>())
                 if (component != null && Array.IndexOf(DataBound, component.GetType().Name) >= 0)

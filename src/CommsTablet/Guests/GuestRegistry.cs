@@ -354,7 +354,11 @@ namespace CommsTablet.Guests
             }
         }
 
-        /// <summary>Closes a view; called even after the guest failed, its exception then only logged.</summary>
+        /// <summary>
+        /// Closes a view; called even after the guest failed, its exception then only
+        /// logged. The same while the world unloads: the screens go after
+        /// <see cref="ResetSession"/>, and a failure then would hide the guest in the next save.
+        /// </summary>
         internal void Close(int view)
         {
             try
@@ -363,8 +367,8 @@ namespace CommsTablet.Guests
             }
             catch (Exception e)
             {
-                if (Failed)
-                    Main.Mod?.Logger.Warning($"Guest app '{Name}' also threw closing its view: {e.GetBaseException().Message}");
+                if (Failed || UnloadWatcher.isUnloading)
+                    Main.Mod?.Logger.Warning($"Guest app '{Name}' {(Failed ? "also " : "")}threw closing its view: {e.GetBaseException().Message}");
                 else
                     Fail(nameof(Close), e);
             }

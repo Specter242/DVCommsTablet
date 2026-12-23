@@ -471,8 +471,18 @@ namespace CommsTablet.Status
             else
                 fromFirst = onFirst;
             v.Reached = onFirst || onLast;
-            v.SpotFromFirst = fromFirst;
             v.Line = fromFirst ? lineFirst : lineLast;
+            var inward = Inward(network, train, firstAt, firstOut, SpotReach);
+            if (!v.Reached && v.Marks)
+            {
+                // Both ends are past it, the job's cars on it or near: measured from the end the train moves toward.
+                var trainLength = 0.0;
+                foreach (var c in cars)
+                    trainLength += c.InterCouplerDistance;
+                fromFirst = towardFirst > Standing || (towardFirst >= -Standing && v.CoupleFromFirst);
+                v.Reached = SpotLine.Within(inward, goal.Track, trainLength, fromFirst, out v.Line);
+            }
+            v.SpotFromFirst = fromFirst;
 
             // Each car back from the measured end, and its bogies on the track or not.
             var back = PlaceCars(train, v, goal, logic, firstOuterFront, lastOuterFront);
@@ -503,7 +513,7 @@ namespace CommsTablet.Status
                     v.EntryBuffer = network.Graph.Links(goal.Track, entryEnd).Length == 0;
                 }
             }
-            MarkZones(network, v, goal.Track, pathFirst, Inward(network, train, firstAt, firstOut, SpotReach));
+            MarkZones(network, v, goal.Track, pathFirst, inward);
         }
 
         // ---- Waybills (#298) ---------------------------------------------------
