@@ -166,23 +166,24 @@ namespace CommsTablet.Tablet
 
 namespace CommsTablet.Tablet
 {
-    /// <summary>
-    /// The game shows a mounted gadget it would take off with an empty hand
-    /// in red wherever the player points at it. On the mounted tablet a click
-    /// on one of its screen's buttons presses the button (the game's grabber
-    /// takes it first) and never takes the tablet off, so while the pointer
-    /// is on one of them the red is left off and the screen stays readable;
-    /// anywhere else on the tablet it shows, as the click there takes it off.
-    /// </summary>
-    [HarmonyLib.HarmonyPatch(typeof(DV.Customization.Gadgets.GadgetHandBase), "OnUpdate")]
+    // The empty hand checks for removal independently of the button raycast.
+    // Suppress both the red highlight and removal over blank glass, too.
+    [HarmonyPatch(typeof(GadgetHandBase), "OnUpdate")]
     internal static class MountedScreenHighlight
     {
-        private static void Prefix(DV.Customization.Gadgets.GadgetHandBase __instance, ref DV.Customization.Gadgets.GadgetBase target)
+        private static void Prefix(GadgetHandBase __instance, ref GadgetBase target)
         {
-            if (!(target is TabletGadget) || !(__instance is DV.Customization.Gadgets.GadgetHandNonVR hand) || hand.grabber == null)
+            if (!(target is TabletGadget) || !(__instance is GadgetHandNonVR hand))
                 return;
-            var pointed = hand.grabber.Raycaster?.CurrentlyRaycasted;
+            var pointed = hand.grabber?.Raycaster?.CurrentlyRaycasted;
             if (pointed != null && pointed.transform.IsChildOf(target.transform))
+            {
+                target = null;
+                return;
+            }
+            var camera = PlayerManager.ActiveCamera;
+            if (camera != null && target.TryGetComponent<TabletScreen>(out var screen)
+                && screen.ProtectsFromPickup(new Ray(camera.transform.position, camera.transform.forward)))
                 target = null;
         }
     }

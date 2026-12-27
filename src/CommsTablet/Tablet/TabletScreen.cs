@@ -1007,6 +1007,18 @@ namespace CommsTablet.Tablet
         internal bool HostPartsShown => headingPlate != null && (headingPlate.gameObject.activeSelf || statusPanel.gameObject.activeSelf);
 #endif
 
+        // Only the front glass consumes a missed tap. The narrowest bezel is
+        // 16 mm, leaving 13 mm to grab even with this allowance for cab motion.
+        internal bool ProtectsFromPickup(Ray ray)
+        {
+            const float margin = 0.003f;
+            if (Vector3.Dot(ray.direction, transform.forward) <= 0f || !PointOnScreen(ray, out var point, out _))
+                return false;
+            var local = transform.InverseTransformPoint(point);
+            return Mathf.Abs(local.x) <= Width * PixelSize * 0.5f + margin
+                && Mathf.Abs(local.y - ScreenRaise) <= Height * PixelSize * 0.5f + margin;
+        }
+
         /// <summary>
         /// Where a ray meets the drawn screen, and how far along the ray;
         /// false if it runs alongside or away. The VR pointer's aim

@@ -151,6 +151,7 @@ thing.
 Aim at a free large gadget mount in a cab and click to put the tablet on it.
 The scroll wheel cycles through the center, left and right positions and
 their rotations. You can also put the tablet on a Sticky Pad.
+Grab the frame or back to pick it up. A missed tap on the screen leaves it in place.
 Mounted, point at the screen and click to use it; the apps that aim (Spawn,
 Paint, Rerail, and the like) ask you to take it in hand.
 

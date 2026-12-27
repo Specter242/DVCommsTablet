@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using DV.CabControls;
+using DV.Interaction;
 using DV.Utils;
 using DV.VR;
 using HarmonyLib;
@@ -8,6 +9,32 @@ using UnityEngine;
 
 namespace CommsTablet.Tablet
 {
+    // Filter the final selection: the game can promote a distant button
+    // to its parent item. Keep the actual hit so nothing behind it is picked.
+    [HarmonyPatch(typeof(GrabberRaycasterDV), "GetRaycastedGrabHandler")]
+    internal static class TabletPickup
+    {
+        private static void Postfix(Ray ray, ref AGrabHandler __result)
+        {
+            if (__result is GrabHandlerItem item && item.TryGetComponent<TabletScreen>(out var screen)
+                && !item.GetComponent<TabletRadio>().Held && screen.ProtectsFromPickup(ray))
+                __result = null;
+        }
+    }
+
+    // Empty clicks normally ping nearby items. A miss on glass is silent.
+    [HarmonyPatch(typeof(GrabberInteractionHandlerDV), "IdleStartInteraction")]
+    internal static class TabletMiss
+    {
+        private static bool Prefix(IGrabberRaycaster ___raycaster, Grabber ___grabber)
+        {
+            if (___raycaster.CurrentlyRaycasted != null || !___raycaster.AnythingHit)
+                return true;
+            var screen = ___raycaster.CurrentlyHit.collider.GetComponentInParent<TabletScreen>();
+            return screen == null || !screen.ProtectsFromPickup(___grabber.Cursor.GetRay());
+        }
+    }
+
     /// <summary>
     /// The VR pointer on the tablet (tracker #46; Jiitensha on Nexus, "Small
     /// buttons are impossible to click on"): the game's own telegrab beam,
@@ -50,16 +77,27 @@ namespace CommsTablet.Tablet
 
         private static void Repoint(TeleGrab grab)
         {
-            var plate = PlateAt(new Ray(grab.transform.position, grab.transform.forward), grab.maxDistance, out var hit);
-            var target = plate != null ? plate.GetComponent<TelegrabbableInteractionTarget>() : null;
-            if (target == null || Handler(target) != null)
-                return;
-            var control = plate.GetComponent<ControlImplBase>();
-            if (control != null && !control.InteractionAllowed)
-                return;
+            var ray = new Ray(grab.transform.position, grab.transform.forward);
+            var plate = PlateAt(ray, grab.maxDistance, out var hit);
             var data = grab.CurrentTelegrabData;
-            // Something well nearer than the screen (a lever, a door) keeps the beam; the tablet's own frame and buttons are within the slack.
-            if (data.PointedGameObject != null && data.PointedTeleinteractable != target && data.SphereCastHit.distance + Slack < hit.distance)
+            var target = plate != null ? plate.GetComponent<TelegrabbableInteractionTarget>() : null;
+            var control = plate != null ? plate.GetComponent<ControlImplBase>() : null;
+            if (target == null || Handler(target) != null || (control != null && !control.InteractionAllowed))
+            {
+                // The wide stock beam can catch the case or an adjacent
+                // button when the center line lands in a gap.
+                var screen = data.PointedGameObject != null ? data.PointedGameObject.GetComponentInParent<TabletScreen>() : null;
+                if (screen != null && screen.ProtectsFromPickup(ray))
+                {
+                    if (data.PointedTeleinteractable != null)
+                        data.PointedTeleinteractable.SetHighlight(on: false);
+                    if (data.PointedTelegrabbable != null)
+                        data.PointedTelegrabbable.SetHighlight(on: false);
+                    SetData.Invoke(grab, new object[] { TeleGrab.TelegrabData.Empty });
+                }
+                return;
+            }
+            if (BlockedBy(data.PointedGameObject, data.SphereCastHit.distance, plate, hit.distance))
                 return;
             if (data.PointedTeleinteractable != null && data.PointedTeleinteractable != target)
                 data.PointedTeleinteractable.SetHighlight(on: false);
@@ -70,8 +108,15 @@ namespace CommsTablet.Tablet
             SetData.Invoke(grab, new object[] { new TeleGrab.TelegrabData(null, target, target.gameObject, hit) });
         }
 
-        /// <summary>How much nearer than the screen something else may be and still be passed over.</summary>
-        private const float Slack = 0.03f;
+        // At 60 degrees the wide beam can touch a neighboring button 46 mm
+        // before its center reaches the glass. Only a separate object can
+        // block the intended press and keep the game's original selection.
+        internal static bool BlockedBy(GameObject pointed, float hitDistance, GameObject plate, float plateDistance)
+        {
+            const float slack = 0.03f;
+            return pointed != null && hitDistance + slack < plateDistance
+                && !pointed.transform.IsChildOf(plate.GetComponentInParent<TabletScreen>().transform);
+        }
 
         /// <summary>
         /// The tablet button whose plate a ray meets the screen on, and that
@@ -95,7 +140,7 @@ namespace CommsTablet.Tablet
                     screen = s;
                 }
             }
-            if (screen == null || !screen.PointOnScreen(ray, out var point, out var distance))
+            if (screen == null || Vector3.Dot(ray.direction, screen.transform.forward) <= 0f || !screen.PointOnScreen(ray, out var point, out var distance))
                 return null;
             // Every shown button of that screen, not only the boxes the line crossed: slanted, it can
             // reach the screen just inside a plate's edge while crossing only its neighbor's box.

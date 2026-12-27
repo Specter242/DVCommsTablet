@@ -53,6 +53,8 @@ guide). `src/CommsTablet/Guests/` is the host side.
 Each release's zip is attached to its GitHub release here, the same bytes
 as on Nexus Mods, and listed in `repository.json` once that release exists.
 
+**1.1.1** (2026-12-27) keeps a mounted tablet in place when you miss a button and improves angled VR presses. Grab the frame or back to move it.
+
 **1.1.0** (2026-12-23) adds climb and braking warnings, traffic and signal indications, the JOBS tab, route exclusions, recent spawns, Sticky Pad mounting and rural passenger stops. It includes the 1.0.1 fixes.
 
 **1.0.1**: Track Ahead finds another way when cars come to stand on its

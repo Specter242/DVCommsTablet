@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (2026-12-27)
+
+- Missing a button on a mounted tablet no longer picks it up. Grab the frame or back to move it.
+- In VR, angled presses follow the center of the pointer more reliably.
+
 ## 1.1.0 (2026-12-23)
 
 - With AI Engineer 0.21.0, use Engineers → Jobs to plan a freight move or hand the job to a crew.
